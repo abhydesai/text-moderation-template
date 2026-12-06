@@ -8,6 +8,8 @@ the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
 
+## 2026-12-05.1
+
 - The review workflow, `.github/workflows/review-pull-requests.yaml`, is removed. A
   pull request is reviewed by hand before the merge, as `docs/agents/REVIEW.md`
   describes.
