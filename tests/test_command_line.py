@@ -264,12 +264,12 @@ def test_the_labelled_set_is_scored_as_normalised_text_and_then_evaluated_with_n
     command_line = CommandLine(tmp_path)
     classifier = ScriptedClassifier(scores_of(insult=0.7), scores_of(spam=0.1))
     command_line.classifier = classifier
+    del command_line.environ["MODERATION_DATABASE"]
     code, printed = command_line("score-labelled-set", *files.arguments)
     assert (code, printed) == (0, {"scored": 2, "saved_to": str(files.scores)})
     assert classifier.texts == ["an insult", "a greeting"]
     assert files.saved() == ["scores.jsonl"]
 
-    del command_line.environ["MODERATION_DATABASE"]
     command_line.classifier = None
     code, report = command_line("evaluate", *files.arguments)
     assert code == 0
@@ -292,6 +292,42 @@ def test_the_labelled_set_is_scored_as_normalised_text_and_then_evaluated_with_n
         ("candidate", 0.5, 0),
         ("candidate", 0.8, 1),
     ]
+    assert not Path(command_line.database).exists()
+
+
+def test_no_item_is_sent_to_a_classifier_the_policy_is_not_for(tmp_path: Path) -> None:
+    files = EvaluationFiles(tmp_path)
+    command_line = CommandLine(tmp_path)
+    policy = SCRIPTED_POLICY.replace('"scripted-1"', '"scripted-2"')
+    Path(command_line.environ["MODERATION_POLICY"]).write_text(policy)
+    code, printed = command_line("score-labelled-set", *files.arguments)
+    assert code == 1
+    assert isinstance(printed, dict)
+    assert printed["error"] == "PolicyMismatch"
+    assert files.saved() == []
+
+
+def test_no_item_is_sent_when_the_set_has_a_label_the_policy_lacks(
+    tmp_path: Path,
+) -> None:
+    files = EvaluationFiles(tmp_path)
+    mislabelled = {"item_id": "hateful", "text": "a text", "harmful_in": ["hate"]}
+    files.labelled.write_text(json.dumps(mislabelled) + "\n", encoding="utf-8")
+    command_line = CommandLine(tmp_path)
+    code, printed = command_line("score-labelled-set", *files.arguments)
+    assert code == 1
+    assert isinstance(printed, dict)
+    assert printed["error"] == "InvalidEvaluation"
+    assert files.saved() == []
+
+
+@pytest.mark.parametrize("thresholds", ["nan", "0.5,50"])
+def test_a_candidate_threshold_that_is_not_from_0_to_1_is_a_wrong_argument(
+    tmp_path: Path, thresholds: str
+) -> None:
+    command_line = CommandLine(tmp_path)
+    with pytest.raises(SystemExit):
+        command_line("evaluate", "--category", "insult", "--thresholds", thresholds)
 
 
 UNSAVED = {

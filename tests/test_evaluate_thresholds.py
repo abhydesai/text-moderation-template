@@ -139,6 +139,7 @@ REFUSED_SCORES = {
     "a category the policy lacks": ({"scores": scores_with(hate=0.1)}, ValueError),
     "a category that is missing": ({"scores": {"insult": 0.1, "spam": 0.1}}, ValueError),
     "a score above 1": ({"scores": scores_with(spam=1.5)}, ValueError),
+    "a score too large for a float": ({"scores": scores_with(spam=10**400)}, ValueError),
     "a score that is not finite": (
         {"scores": scores_with(spam=float("nan"))},
         ValueError,

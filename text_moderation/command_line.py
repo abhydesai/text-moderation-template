@@ -3,6 +3,7 @@
 import argparse
 import dataclasses
 import json
+import math
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -16,8 +17,12 @@ from text_moderation.evaluate_thresholds import (
     evaluate_policy,
     load_labelled_items,
     load_saved_scores,
+    refuse_labels_the_policy_lacks,
 )
-from text_moderation.moderation_pipeline import ModerationPipeline
+from text_moderation.moderation_pipeline import (
+    ModerationPipeline,
+    refuse_a_policy_for_another_classifier,
+)
 from text_moderation.moderation_records import ModerationRecords
 from text_moderation.moderation_types import (
     AuditEntry,
@@ -121,7 +126,7 @@ def _parser() -> argparse.ArgumentParser:
     history.add_argument("id")
     evaluate = commands.add_parser("evaluate", help="count a policy's errors")
     evaluate.add_argument("--category")
-    evaluate.add_argument("--thresholds", type=_numbers)
+    evaluate.add_argument("--thresholds", type=_thresholds)
     score = commands.add_parser("score-labelled-set", help="save the set's scores")
     for command in (evaluate, score):
         command.add_argument("--labelled", type=Path, default=_LABELLED_ITEMS)
@@ -129,8 +134,11 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _numbers(text: str) -> list[float]:
-    return [float(part) for part in text.split(",")]
+def _thresholds(text: str) -> list[float]:
+    numbers = [float(part) for part in text.split(",")]
+    if not all(math.isfinite(number) and 0 <= number <= 1 for number in numbers):
+        raise argparse.ArgumentTypeError("has a value that is not from 0 to 1")
+    return numbers
 
 
 def _at_least_one(text: str) -> int:
@@ -186,7 +194,8 @@ def _pipeline(
     classifier: Classifier | None,
 ) -> ModerationPipeline:
     policy = load_policy(Path(_setting(environ, "MODERATION_POLICY")))
-    classifier = classifier or _openai_classifier(policy, environ)
+    if classifier is None:
+        classifier = _openai_classifier(policy, environ)
     return ModerationPipeline(classifier, policy, store)
 
 
@@ -204,12 +213,9 @@ def _evaluation_output(
     policy = load_policy(Path(_setting(environ, "MODERATION_POLICY")))
     labelled = _with_evaluation_files(lambda: load_labelled_items(arguments.labelled))
     if arguments.command == "score-labelled-set":
-        classifier = classifier or _openai_classifier(policy, environ)
-        lines = [_scored_line(item, classifier) for item in labelled]
-        _with_evaluation_files(
-            lambda: _save_scores(lines, arguments.scores, labelled, policy)
-        )
-        return {"scored": len(lines), "saved_to": str(arguments.scores)}
+        if classifier is None:
+            classifier = _openai_classifier(policy, environ)
+        return _scored_and_saved(arguments, labelled, policy, classifier)
     category, thresholds = arguments.category, arguments.thresholds
     if (category is None) != (thresholds is None):
         raise InvalidEvaluation("`--category` and `--thresholds` go together")
@@ -224,6 +230,24 @@ def _evaluation_output(
         dataclasses.asdict(count_errors(labelled, saved, category, one, "candidate"))
         for one in thresholds
     ]
+
+
+def _scored_and_saved(
+    arguments: argparse.Namespace,
+    labelled: Sequence[LabelledItem],
+    policy: Policy,
+    classifier: Classifier,
+) -> object:
+    """Score the labelled set and save the scores."""
+    # Both are checked before the first item is sent, and again when the saved
+    # scores are read back.
+    refuse_a_policy_for_another_classifier(policy, classifier)
+    _with_evaluation_files(lambda: refuse_labels_the_policy_lacks(labelled, policy))
+    lines = [_scored_line(item, classifier) for item in labelled]
+    _with_evaluation_files(
+        lambda: _save_scores(lines, arguments.scores, labelled, policy)
+    )
+    return {"scored": len(lines), "saved_to": str(arguments.scores)}
 
 
 def _with_evaluation_files[Result](step: Callable[[], Result]) -> Result:
@@ -262,10 +286,10 @@ def _save_scores(
 ) -> None:
     """Write the scores, unless `load_saved_scores` would refuse them."""
     unchecked = path.with_name(path.name + ".unchecked")
-    unchecked.write_text(
-        "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
-    )
     try:
+        unchecked.write_text(
+            "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
+        )
         load_saved_scores(unchecked, labelled, policy)
         unchecked.replace(path)
     finally:

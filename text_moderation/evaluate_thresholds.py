@@ -1,7 +1,6 @@
 """Evaluates a policy's thresholds on a labelled set, from saved scores."""
 
 import json
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,12 +86,7 @@ def load_saved_scores(
     `ValueError` for a label the policy has no category for or a file that does not
     score each labelled item once.
     """
-    for item in labelled:
-        for label in sorted(item.harmful_in - policy.thresholds.keys()):
-            raise ValueError(
-                f"the item `{item.item_id}` has the label `{label}`, "
-                "which is not a category of the policy"
-            )
+    refuse_labels_the_policy_lacks(labelled, policy)
     labelled_ids = {item.item_id for item in labelled}
     by_item: dict[str, Mapping[str, float]] = {}
     for where, line in _json_objects(path, _SAVED_SCORES_KEYS):
@@ -106,6 +100,18 @@ def load_saved_scores(
     for unscored in sorted(labelled_ids - by_item.keys()):
         raise ValueError(f"{path.name}: the item `{unscored}` has no scores")
     return SavedScores(policy.classifier, policy.model, by_item)
+
+
+def refuse_labels_the_policy_lacks(
+    labelled: Sequence[LabelledItem], policy: Policy
+) -> None:
+    """Raise `ValueError` for a label that is not one of the policy's categories."""
+    for item in labelled:
+        for label in sorted(item.harmful_in - policy.thresholds.keys()):
+            raise ValueError(
+                f"the item `{item.item_id}` has the label `{label}`, "
+                "which is not a category of the policy"
+            )
 
 
 def count_errors(
@@ -219,10 +225,11 @@ def _scores(where: str, value: object, policy: Policy) -> dict[str, float]:
     if not isinstance(value, dict) or value.keys() != policy.thresholds.keys():
         raise ValueError(f"{where}: the categories scored are not exactly the policy's")
     for category, score in value.items():
+        # A number that is not finite is not from 0 to 1 either, and the comparison
+        # also takes an integer too large for a float.
         if (
             isinstance(score, bool)
             or not isinstance(score, int | float)
-            or not math.isfinite(score)
             or not 0 <= score <= 1
         ):
             raise ValueError(

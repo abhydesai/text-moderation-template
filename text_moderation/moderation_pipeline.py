@@ -40,7 +40,7 @@ class ModerationPipeline:
         normalise: Callable[[str], str] = normalise_text,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
-        _refuse_a_policy_for_another_classifier(policy, classifier)
+        refuse_a_policy_for_another_classifier(policy, classifier)
         self._classifier = classifier
         self._policy = policy
         self._store = store
@@ -173,9 +173,10 @@ class ModerationPipeline:
         )
 
 
-def _refuse_a_policy_for_another_classifier(
+def refuse_a_policy_for_another_classifier(
     policy: Policy, classifier: Classifier
 ) -> None:
+    """Raise `PolicyMismatch` unless the classifier, model and categories are equal."""
     if policy.classifier != classifier.name:
         raise PolicyMismatch(
             f"the policy is for the classifier `{policy.classifier}`, "
