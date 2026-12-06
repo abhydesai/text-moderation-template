@@ -5,7 +5,9 @@ description = "A small project to start from when text that people write has to 
 requires-python = ">=3.12"
 readme = "README.md"
 license = "MIT"
-dependencies = []
+dependencies = [
+    "openai>=3.65.0",
+]
 
 [dependency-groups]
 dev = [

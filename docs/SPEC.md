@@ -53,9 +53,10 @@ Update this section in the change that builds a part.
   run against.
 - The pipeline: `submit` and `retry_held`, tested with a scripted classifier.
 - The records: the review queue, a reviewer's verdict and an item's history.
+- The OpenAI classifier, tested with the SDK answered from a script. It has not been
+  run against the real API yet.
 
-Nothing can be run yet: there is no classifier that calls a service and no command
-line.
+Nothing can be run from a shell yet: there is no command line.
 
 ## How it works
 

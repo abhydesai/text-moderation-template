@@ -224,7 +224,7 @@ def decide(
 def utc_now() -> datetime
 
 def build_openai_client(
-    api_key: str, http_client: httpx.Client | None = None
+    api_key: str, http_client: httpx2.Client | None = None
 ) -> OpenAI
 class OpenAIModerationClassifier:                        # a Classifier
     def __init__(self, model: str, make_client: Callable[[], OpenAI]) -> None
@@ -381,14 +381,19 @@ pipeline is built, not when the file is loaded.
   illicit/violent, self-harm, self-harm/intent, self-harm/instructions, sexual,
   sexual/minors, violence, violence/graphic.
 - It reads the one result's `category_scores` under the API's names, with the slash and
-  the hyphen, not under the SDK's Python attribute names. It reads the response's
-  `model` into `Scores.model_reported`.
+  the hyphen, not under the SDK's Python attribute names: it asks the SDK for the raw
+  response and reads its JSON. It reads the response's `model` into
+  `Scores.model_reported`. It returns the scores as the response names them, and the
+  pipeline compares the names with the policy's.
 - It does not use `flagged`, `categories` or `category_applied_input_types`: those are
   the provider's policy, and the thresholds are the owner's.
 - HTTP 401 or 403 raises `ClassifierNotSetUp`. A timeout, a connection error, another
-  error status, or a response it cannot read as exactly one result with scores raises
-  `ClassifierError` with the code `timeout`, `unreachable`, `http_<status>` or
-  `malformed_response`. The error holds neither the key nor the text.
+  error status, or a response it cannot read as exactly one result with scores and a
+  model raises `ClassifierError` with the code `timeout`, `unreachable`,
+  `http_<status>` or `malformed_response`. The error holds neither the key nor the
+  text, and has no link to the SDK's own error, whose message can quote both.
+- `httpx2` is the HTTP library of the SDK version in `uv.lock`. A test passes
+  `build_openai_client` an `httpx2.Client` whose transport answers from a script.
 
 ### The model names
 
