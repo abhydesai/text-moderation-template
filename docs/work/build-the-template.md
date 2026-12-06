@@ -68,7 +68,7 @@ Stage 5
 - [ ] 10a. By the owner, with a real key: run `score-labelled-set` and commit the saved
       scores. Proof: `evaluate` prints a report from the committed files with no key
       set.
-- [ ] 11. The README: how to set it up, the commands, the swap points and the files.
+- [x] 11. The README: how to set it up, the commands, the swap points and the files.
       The architecture diagram is checked against what was built. Proof: a read of the
       README against the commands.
 - [ ] 11a. By the owner, with a real key: on a fresh clone, the README's steps alone
@@ -81,8 +81,11 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 10 are done. Steps 8a and 10a are waiting on the owner, with a real key.
-For 10a, run `score-labelled-set` with `MODERATION_POLICY` set to
+Steps 1 to 11 are done. Steps 8a, 10a and 11a are waiting on the owner, with a real
+key. For 10a, run `score-labelled-set` with `MODERATION_POLICY` set to
 `policy.example.toml`, commit `evaluation/saved_scores.jsonl`, and check that
 `evaluate` prints a report with no key set. Until then `evaluate` is refused, because
-that file is missing. Start at step 11, the README, on a new branch.
+that file is missing. When 10a is done, take the sentence on the saved scores out of
+"Status" in `README.md` and out of "What is built" in `docs/SPEC.md`. In step 11 the
+README's steps were run on a fresh clone with no key, up to a hold with the failure
+`missing_key`.

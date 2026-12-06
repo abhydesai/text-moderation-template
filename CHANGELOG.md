@@ -29,5 +29,6 @@ the same day adds a number, as in `2026-12-04.1`.
 - The evaluation of a policy's thresholds, in `text_moderation/evaluate_thresholds.py`,
   the labelled set `evaluation/labelled_items.jsonl`, and the commands `evaluate` and
   `score-labelled-set`.
+- The README has the setup and the commands.
 - `load_policy` raises `InvalidPolicy` for a file it cannot read, so a wrong policy
   path is printed as a refusal.
