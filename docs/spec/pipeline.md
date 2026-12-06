@@ -425,7 +425,24 @@ test passes it a scripted classifier.
 | `score-labelled-set` | Scores the labelled set against the real API and saves the scores. Run by hand | The policy, the key |
 
 The environment gives `OPENAI_API_KEY`, `MODERATION_POLICY` (a path) and
-`MODERATION_DATABASE` (a path). `.env.example` names them.
+`MODERATION_DATABASE` (a path). `.env.example` names them. The command line reads the
+environment it is given and does not read a `.env` file itself.
+
+It is run as `uv run python -m text_moderation.command_line <command>`.
+
+- `submit`, `review` and each item of `retry-held` and `history` print an audit entry
+  as an object with the entry's fields. `queue` prints a list of review items. A time
+  is ISO 8601 text.
+- A command returns 0. `submit` returns 0 for a hold too: the hold is the verdict.
+- A refusal returns 1 and prints `{"error": "<the error's class>", "message": "..."}`.
+  The refusals are `InvalidItem`, `ConflictingItem`, `InvalidReview`,
+  `ReviewNotPending`, `StoreBusy`, `InvalidPolicy`, `PolicyMismatch`,
+  `ClassifierNotSetUp` from `retry-held`, and `MissingSetting` for a variable the
+  command needs that is not set.
+- A wrong argument, among them a `--limit` below 1, ends the command with the argument
+  parser's own message and the status 2.
+- With no `OPENAI_API_KEY`, `submit` holds the item with the failure `missing_key`,
+  and `retry-held` is refused with `ClassifierNotSetUp`.
 
 ## Rules
 

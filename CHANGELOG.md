@@ -24,3 +24,5 @@ the same day adds a number, as in `2026-12-04.1`.
 - The classifier for OpenAI's Moderation API, `OpenAIModerationClassifier`, and
   `build_openai_client`, in `text_moderation/openai_moderation_classifier.py`. The
   OpenAI SDK is the project's first dependency.
+- The command line, `text_moderation/command_line.py`, with the commands `submit`,
+  `retry-held`, `queue`, `review` and `history`.
