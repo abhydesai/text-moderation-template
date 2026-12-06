@@ -111,6 +111,10 @@ when every item was scored. The scores are never written by hand.
 
 - It takes `--labelled` and `--scores`, as `evaluate` does, and prints the number of
   items scored and the path of the file.
+- Before the first item is sent, it is refused with `PolicyMismatch` when the
+  classifier, its model or its categories differ from the policy's, as the pipeline is,
+  and with `InvalidEvaluation` when an item has a label that is not one of the policy's
+  categories.
 - When the classifier fails on an item, the command is refused with `InvalidEvaluation`,
   which names the item and the class of the classifier's error, and nothing is written.
 - It writes the scores beside the file first, under the file's name with `.unchecked`
@@ -185,9 +189,10 @@ item's other labels. In a `PolicyReport`, `harmful_allowed`, `harmless_flagged` 
 
 `evaluate` is refused with `InvalidEvaluation` when a file cannot be read or one of the
 two loaders raises `ValueError`, when `--category` names a category the policy lacks,
-and when only one of `--category` and `--thresholds` is given. Until the saved scores
-are committed, `evaluate` with the default paths is refused, because the file is
-missing.
+and when only one of `--category` and `--thresholds` is given. A value of `--thresholds`
+that is not a finite number from 0 to 1 is a wrong argument, which ends the command with
+the status 2. Until the saved scores are committed, `evaluate` with the default paths is
+refused, because the file is missing.
 
 A set of 100 made-up items shows how the command works. It does not say how a policy
 behaves on an application's own text; an owner replaces the set with a labelled sample
