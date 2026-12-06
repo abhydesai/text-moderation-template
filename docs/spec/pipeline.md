@@ -527,12 +527,17 @@ of two callers at the same moment uses two store objects on one temporary file.
 
 ## Checked by hand against the real API
 
-The documentation read does not settle these. The owner checks them once with a real
-key, in the build step that adds the OpenAI classifier, and the answers are written here
-with the date. "Not published as of the check" is an answer.
+The documentation read did not settle these. They were checked once with a real key on
+2026-12-05, with the model `omni-moderation-2024-09-26`.
 
-- Whether the response's `model` is the name asked for or another name.
-- The category names in the response, against the thirteen above.
-- What an error response looks like, and the status for a wrong key.
-- Whether there is a limit on the length of a text.
-- Whether the dated model has a date of withdrawal.
+| Question | Answer |
+|---|---|
+| Whether the response's `model` is the name asked for or another name | The name asked for |
+| The category names in the response, against the thirteen above | The same thirteen names |
+| What an error response looks like | A JSON object with `message`, `type`, `code` and `param`. A model that does not exist gives the status 404 and the code `model_not_found` |
+| The status for a wrong key | 401, with the code `invalid_api_key`. The message quotes the first and last characters of the key |
+| Whether there is a limit on the length of a text | None was found: a text of 2,080,000 characters was scored. A limit is not published as of the check |
+| Whether the dated model has a date of withdrawal | Not published as of the check. The API's entry for the model gives no shutdown date |
+
+Through the command line, a wrong key gave a hold with the failure `http_401` from
+`submit`, and the refusal `ClassifierNotSetUp` from `retry-held`.

@@ -22,8 +22,10 @@ from text_moderation.moderation_types import (
     PolicyMismatch,
     Verdict,
 )
+from text_moderation.threshold_policy import load_policy
 
-LABELLED_SET = Path(__file__).parent.parent / "evaluation" / "labelled_items.jsonl"
+EVALUATION = Path(__file__).parent.parent / "evaluation"
+LABELLED_SET = EVALUATION / "labelled_items.jsonl"
 POLICY = Policy(
     version="1",
     owner="an owner",
@@ -244,3 +246,10 @@ def test_the_labelled_set_has_harmful_examples_in_five_categories_only() -> None
         "violence",
     }
     assert any(not item.harmful_in for item in labelled)
+
+
+def test_the_committed_scores_are_of_the_labelled_set_and_the_example_policy() -> None:
+    policy = load_policy(EVALUATION.parent / "policy.example.toml")
+    labelled = load_labelled_items(LABELLED_SET)
+    saved = load_saved_scores(EVALUATION / "saved_scores.jsonl", labelled, policy)
+    assert sum(evaluate_policy(labelled, saved, policy).verdicts.values()) == 100

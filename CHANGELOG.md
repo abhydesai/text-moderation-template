@@ -30,5 +30,7 @@ the same day adds a number, as in `2026-12-04.1`.
   the labelled set `evaluation/labelled_items.jsonl`, and the commands `evaluate` and
   `score-labelled-set`.
 - The README has the setup and the commands.
+- The saved scores of the labelled set, `evaluation/saved_scores.jsonl`, so `evaluate`
+  prints a report with no key.
 - `load_policy` raises `InvalidPolicy` for a file it cannot read, so a wrong policy
   path is printed as a refusal.

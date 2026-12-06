@@ -41,7 +41,8 @@ What follows from the table:
   for each candidate threshold, the harmful items below it times the cost of a miss,
   plus the harmless items at or above it times the cost of a review. The lowest total
   wins, within what the reviewers can read. The evaluation command gives the two counts.
-- Text that could not be scored is never allowed. It is held, and after its retries a
+- Text that could not be scored is never allowed without a reviewer's verdict. It is
+  held, and after its retries a
   reviewer decides it.
 - A reviewer's verdict is on the item, not on each category. The audit log therefore
   gives the share of flagged items that reviewers allow, grouped by the category that
@@ -193,8 +194,7 @@ item's other labels. In a `PolicyReport`, `harmful_allowed`, `harmless_flagged` 
 two loaders raises `ValueError`, when `--category` names a category the policy lacks,
 and when only one of `--category` and `--thresholds` is given. A value of `--thresholds`
 that is not a finite number from 0 to 1 is a wrong argument, which ends the command with
-the status 2. Until the saved scores are committed, `evaluate` with the default paths is
-refused, because the file is missing.
+the status 2.
 
 A set of 100 made-up items shows how the command works. It does not say how a policy
 behaves on an application's own text; an owner replaces the set with a labelled sample
