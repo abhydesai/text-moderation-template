@@ -24,7 +24,8 @@ def load_policy(path: Path) -> Policy:
     try:
         with path.open("rb") as file:
             raw = tomllib.load(file)
-    except tomllib.TOMLDecodeError as error:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        # TOML is UTF-8, so a file in another encoding is not valid TOML either.
         raise InvalidPolicy(f"the file is not valid TOML: {error}") from error
     _refuse_unknown_keys(raw, _TOP_LEVEL_KEYS, "the policy")
     for key in sorted(_TOP_LEVEL_KEYS - raw.keys()):

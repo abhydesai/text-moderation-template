@@ -202,6 +202,10 @@ The SQLite store:
 - One store object holds one connection. Two callers at the same moment use two store
   objects on the same file.
 - `submit_once` and `append_entry` start with `BEGIN IMMEDIATE`.
+- A time is stored as text in UTC, so that the order of the text is the order of the
+  times. A time with no timezone raises `ValueError`.
+- `close` closes the connection. Only the thread that made a store object can use it or
+  close it.
 - The classifier is called while the write lock is held, so one item is submitted at a
   time. A second writer waits up to 30 seconds, which is longer than the classifier's
   limit of 10, and then gets `StoreBusy`. `wait_seconds` sets the wait, and a test
@@ -226,6 +230,7 @@ class OpenAIModerationClassifier:                        # a Classifier
 
 class SqliteModerationStore:                             # a ModerationStore
     def __init__(self, database_path: str, wait_seconds: float = 30.0) -> None
+    def close(self) -> None
 
 class ModerationPipeline:
     def __init__(
