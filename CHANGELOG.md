@@ -8,6 +8,10 @@ the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
 
+## 2026-12-05
+
+The first version. It holds everything `docs/SPEC.md` describes:
+
 - The data types, the classifier and store interfaces, and the errors, in
   `text_moderation/moderation_types.py`.
 - The normaliser, `normalise_text`.
@@ -29,7 +33,8 @@ the same day adds a number, as in `2026-12-04.1`.
 - The evaluation of a policy's thresholds, in `text_moderation/evaluate_thresholds.py`,
   the labelled set `evaluation/labelled_items.jsonl`, and the commands `evaluate` and
   `score-labelled-set`.
-- The README has the setup and the commands.
+- The README has the setup and the commands, and `docs/agents/START.md` has the steps
+  that make the project a person's own.
 - The saved scores of the labelled set, `evaluation/saved_scores.jsonl`, so `evaluate`
   prints a report with no key.
 - `load_policy` raises `InvalidPolicy` for a file it cannot read, so a wrong policy

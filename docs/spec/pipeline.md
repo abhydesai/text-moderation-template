@@ -536,8 +536,10 @@ The documentation read did not settle these. They were checked once with a real 
 | The category names in the response, against the thirteen above | The same thirteen names |
 | What an error response looks like | A JSON object with `message`, `type`, `code` and `param`. A model that does not exist gives the status 404 and the code `model_not_found` |
 | The status for a wrong key | 401, with the code `invalid_api_key`. The message quotes the first and last characters of the key |
-| Whether there is a limit on the length of a text | None was found: a text of 2,080,000 characters was scored. A limit is not published as of the check |
+| Whether there is a limit on the length of a text | None was found: a request with a text of 2,080,000 characters returned scores. Whether the whole text was read is not known, and a limit is not published as of the check |
 | Whether the dated model has a date of withdrawal | Not published as of the check. The API's entry for the model gives no shutdown date |
 
 Through the command line, a wrong key gave a hold with the failure `http_401` from
-`submit`, and the refusal `ClassifierNotSetUp` from `retry-held`.
+`submit`, and the refusal `ClassifierNotSetUp` from `retry-held`. On a fresh clone,
+the steps of `README.md` alone took one text from `submit` to the verdict allow, with
+scores from the model.

@@ -383,3 +383,13 @@ def test_evaluate_is_refused_when(tmp_path: Path, more: tuple[str, ...]) -> None
     assert code == 1
     assert isinstance(printed, dict)
     assert printed["error"] == "InvalidEvaluation"
+
+
+def test_evaluate_prints_a_report_from_the_committed_files_with_no_key_and_no_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(EXAMPLE_POLICY.parent)
+    stdout = io.StringIO()
+    environ = {"MODERATION_POLICY": str(EXAMPLE_POLICY)}
+    assert run(["evaluate"], environ, io.StringIO(), stdout) == 0
+    assert sum(json.loads(stdout.getvalue())["verdicts"].values()) == 100
