@@ -107,7 +107,9 @@ that is not a list of names; an id labelled twice. Other keys on a line are igno
 
 `text-moderation score-labelled-set` is run by the owner with a real key. It sends each
 item's normalised text through the same classifier as `submit`, and writes the file only
-when every item was scored. The scores are never written by hand.
+when every item was scored. The scores are never written by hand. They are matched to
+the labelled set by `item_id` alone, so after an item's text is changed the command is
+run again.
 
 - It takes `--labelled` and `--scores`, as `evaluate` does, and prints the number of
   items scored and the path of the file.

@@ -7,8 +7,8 @@
     the normaliser produces the text that is scored, the classifier gets a score per
     category from OpenAI's Moderation API, and the policy decides the verdict. The
     store, outside the pipeline, writes the item with an audit entry. Held items are
-    scored again, and after the last retry they are flagged as unscored. The records, a
-    separate part that uses only the store, give the review queue, which is the set of
+    scored again, and after the last failed retry they are flagged as unscored. The
+    records, a separate part that uses only the store, give the review queue, which is the set of
     items now flagged, a review and a history. A reviewer decides allow or block
     through the records. The evaluation reads the labelled
     set and the policy and gives counts per threshold. The normaliser, the classifier,
@@ -82,7 +82,7 @@
   <text class="what" x="535" y="305">scored again</text>
   <text class="function mono" x="535" y="324">retry_held</text>
   <line class="flow" x1="535" y1="262" x2="535" y2="236" marker-end="url(#arrow)"/>
-  <text class="note" x="446" y="296" style="text-anchor: end">after the last retry,</text>
+  <text class="note" x="446" y="296" style="text-anchor: end">after the last failed retry,</text>
   <text class="note" x="446" y="311" style="text-anchor: end">flagged as unscored</text>
 
   <!-- The records: a separate part over the store -->

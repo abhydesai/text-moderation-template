@@ -307,6 +307,22 @@ def test_no_item_is_sent_to_a_classifier_the_policy_is_not_for(tmp_path: Path) -
     assert files.saved() == []
 
 
+def test_no_item_is_sent_to_a_classifier_with_other_categories_than_the_policys(
+    tmp_path: Path,
+) -> None:
+    files = EvaluationFiles(tmp_path)
+    command_line = CommandLine(tmp_path)
+    classifier = ScriptedClassifier()
+    classifier.categories = frozenset({"insult", "spam"})
+    command_line.classifier = classifier
+    code, printed = command_line("score-labelled-set", *files.arguments)
+    assert code == 1
+    assert isinstance(printed, dict)
+    assert printed["error"] == "PolicyMismatch"
+    assert classifier.texts == []
+    assert files.saved() == []
+
+
 def test_no_item_is_sent_when_the_set_has_a_label_the_policy_lacks(
     tmp_path: Path,
 ) -> None:
