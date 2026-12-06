@@ -85,8 +85,8 @@ class ModerationPipeline:
     def _retry(self, item: TextItem) -> AuditEntry:
         try:
             return self._scored_entry(item.item_id, self._normalise(item.text))
-        except ClassifierNotSetUp:
-            raise
+        except ClassifierNotSetUp as error:
+            not_set_up = error.reason
         except ClassifierError as error:
             earlier_failures = sum(
                 entry.basis is Basis.CLASSIFIER_FAILURE
@@ -95,6 +95,9 @@ class ModerationPipeline:
             return self._failed_attempt_entry(
                 item.item_id, earlier_failures, error.reason
             )
+        # Raised outside the handler, so the error that reaches the caller has no link
+        # to the classifier's own.
+        raise ClassifierNotSetUp(not_set_up)
 
     def _scored_entry(self, item_id: str, normalised: str) -> AuditEntry:
         scores = self._valid_scores(normalised)
@@ -116,7 +119,11 @@ class ModerationPipeline:
         )
 
     def _valid_scores(self, text: str) -> Scores:
-        """Score the text, or raise a `ClassifierError` whose reason is a failure code."""
+        """Score the text, or raise a `ClassifierError` whose reason is a failure code.
+
+        The error is chained to the classifier's own, whose message may quote the text,
+        so it stays inside the pipeline: a caller here reads its `reason` and drops it.
+        """
         try:
             scores = self._classifier.score(text)
         except ClassifierNotSetUp as error:

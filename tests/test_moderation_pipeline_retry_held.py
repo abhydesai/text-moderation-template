@@ -1,5 +1,6 @@
 """`retry_held`: rules 13 to 16, and rules 20 and 23 for a retry."""
 
+import traceback
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -176,6 +177,19 @@ def test_a_classifier_that_is_not_set_up_ends_the_run_and_appends_nothing(
     assert [len(store.entries_for(f"item-{n}")) for n in (1, 2, 3)] == [2, 1, 1]
     held = store.list_by_verdict(Verdict.HOLD, limit=10)
     assert [stored.item.item_id for stored in held] == ["item-2", "item-3"]
+
+
+def test_the_error_that_ends_a_run_shows_no_message_from_the_classifier(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, TIMEOUT)
+    classifier = ScriptedClassifier(ClassifierNotSetUp("refused for: some text"))
+    with pytest.raises(ClassifierNotSetUp) as raised:
+        retrying(store, classifier).retry_held(limit=10)
+    assert raised.value.reason == "unexpected_ClassifierNotSetUp"
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+    assert "some text" not in "".join(traceback.format_exception(raised.value))
 
 
 def test_a_classifier_that_is_not_set_up_uses_none_of_an_items_retries(
