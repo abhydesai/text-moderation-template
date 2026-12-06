@@ -67,6 +67,10 @@ with where each would attach in the
 | `docs/DECISIONS.md` | What was chosen and what was turned down |
 | `docs/TECH_STACK.md` | The main technology choices |
 | `docs/work/build-the-template.md` | The build steps |
+| `package.json`, `pyproject.toml`, `lefthook.yml`, `.gitleaks.toml` | The checks and the pre-commit hook |
+| `.github/workflows/ci.yaml` | The `check` job, which runs `npm run check` on every push |
+| `.github/workflows/review-pull-requests.yaml`, `.ai-code-review.toml` | The review of each pull request by `ai-code-review`, and its settings |
+| `.claude/settings.json` | The hooks for Claude Code: the checks at the end of a turn, and no edits to `.env` |
 | `.env.example` | The names of what the command line reads from the environment |
 | `CHANGELOG.md` | What changed in each version |
 | `LICENSE` | The MIT license |
