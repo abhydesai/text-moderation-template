@@ -293,6 +293,8 @@ def _save_scores(
         load_saved_scores(unchecked, labelled, policy)
         unchecked.replace(path)
     finally:
+        # Left out on purpose: an `.unchecked` file that was there before and could not
+        # be written over is deleted too. Only this command makes that file.
         unchecked.unlink(missing_ok=True)
 
 

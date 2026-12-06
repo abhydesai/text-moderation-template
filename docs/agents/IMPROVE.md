@@ -22,3 +22,7 @@ Add one line per mistake at the end: the date and what went wrong.
 - 2026-12-05: a Python block in a spec file failed `ruff format --check`, which also
   reads Markdown. A repeat adds to `AGENTS.md`: run `npm run format` after writing a
   Python block in a document.
+- 2026-12-05: a sentence in a document said more than the code does: the spec's "a JSON
+  object with the three keys" where other keys are accepted, and the README's "never
+  allowed" for text a reviewer can allow. A repeat adds to `AGENTS.md`: read each
+  sentence that states behaviour against the function it describes before the push.

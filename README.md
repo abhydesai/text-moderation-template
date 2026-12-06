@@ -59,7 +59,8 @@ the failure `missing_key`.
 
 Each is run as `uv run python -m text_moderation.command_line <command>` and prints
 JSON. A command returns 0, or 1 for a refusal, which is printed as
-`{"error": ..., "message": ...}`.
+`{"error": ..., "message": ...}`. A wrong argument ends the command with the status 2
+and the argument parser's message, which is not JSON.
 
 | Command | What it does | Needs |
 |---|---|---|
@@ -92,7 +93,7 @@ flag threshold sends it to a reviewer; otherwise it is allowed.
 
 When the classifier fails, the text is held and scored again later. After the retries
 the policy gives, it goes to a reviewer without scores. Text that could not be scored is
-never allowed.
+never allowed without a reviewer's verdict.
 
 An evaluation command counts, on a labelled set, the harmful text a policy's thresholds
 miss and the harmless text they catch.
