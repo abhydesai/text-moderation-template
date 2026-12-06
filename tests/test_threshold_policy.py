@@ -212,6 +212,11 @@ def test_a_policy_file_that_is_not_utf_8_is_refused(tmp_path: Path) -> None:
         load_policy(path)
 
 
+def test_a_path_with_no_file_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(InvalidPolicy, match="cannot be read"):
+        load_policy(tmp_path / "no-such-policy.toml")
+
+
 def test_the_example_policy_loads_with_the_values_the_spec_lists() -> None:
     policy = load_policy(EXAMPLE_POLICY)
     blocking = {c for c, t in policy.thresholds.items() if t.block_at is not None}
