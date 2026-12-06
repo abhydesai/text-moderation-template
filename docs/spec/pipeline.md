@@ -198,12 +198,13 @@ What a store must hold:
 The SQLite store:
 
 - Two tables: the items, each with its latest verdict and its entry count, and the
-  audit entries, with triggers that refuse an update or a delete.
+  audit entries, with triggers that refuse an update, a delete or a replacement.
 - One store object holds one connection. Two callers at the same moment use two store
   objects on the same file.
 - `submit_once` and `append_entry` start with `BEGIN IMMEDIATE`.
 - A time is stored as text in UTC, so that the order of the text is the order of the
-  times. A time with no timezone raises `ValueError`.
+  times. A time with no timezone raises `ValueError`, in `submit_once` before the
+  write lock is taken and `evaluate` is called.
 - `close` closes the connection. Only the thread that made a store object can use it or
   close it.
 - The classifier is called while the write lock is held, so one item is submitted at a
@@ -454,7 +455,7 @@ of two callers at the same moment uses two store objects on one temporary file.
 20. Every first submission, every retry that is not refused, and every review appends
     exactly one entry. An item's current verdict is the last entry of its history, also
     when two entries have the same time.
-21. The SQLite store refuses an update or a delete of an audit entry.
+21. The SQLite store refuses an update, a delete or a replacement of an audit entry.
 22. `submit_once` on a known id and `append_entry` with the wrong count change nothing.
     A failure between the entry's insert and the update of the latest verdict leaves
     neither. A writer that waits past the limit gets `StoreBusy`. These run as contract

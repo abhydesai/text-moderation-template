@@ -5,6 +5,7 @@ name the subclass `Test...`, and override the `open_store` fixture.
 """
 
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -50,6 +51,24 @@ def scored_entry(item_id: str, verdict: Verdict, at: datetime = START) -> AuditE
     )
 
 
+def failure_entry(item_id: str, verdict: Verdict, at: datetime = START) -> AuditEntry:
+    return AuditEntry(
+        item_id=item_id,
+        at=at,
+        verdict=verdict,
+        basis=Basis.CLASSIFIER_FAILURE,
+        reasons=(),
+        scores=None,
+        classifier="scripted",
+        model_asked="scripted-1",
+        model_reported=None,
+        policy_version="1",
+        failure="timeout",
+        reviewer_id=None,
+        note=None,
+    )
+
+
 def review_entry(item_id: str, verdict: Verdict, at: datetime) -> AuditEntry:
     return AuditEntry(
         item_id=item_id,
@@ -86,7 +105,9 @@ def submit(
     verdict: Verdict,
     received_at: datetime = START,
 ) -> StoredItem:
-    entry = scored_entry(item.item_id, verdict, at=received_at)
+    # Only a classifier failure gives hold, so a held item gets a failure's entry.
+    build_entry = failure_entry if verdict is Verdict.HOLD else scored_entry
+    entry = build_entry(item.item_id, verdict, at=received_at)
     return store.submit_once(item, received_at, lambda: entry)
 
 
@@ -204,7 +225,7 @@ class ModerationStoreContract:
     ) -> None:
         store = open_store()
         first = submit(store, ITEM, Verdict.HOLD, received_at=START).latest
-        earlier = scored_entry("item-1", Verdict.HOLD, at=minutes_after_start(-10))
+        earlier = failure_entry("item-1", Verdict.HOLD, at=minutes_after_start(-10))
         same_time = scored_entry("item-1", Verdict.FLAG, at=minutes_after_start(-10))
         assert store.append_entry(earlier, expected_entries=1)
         assert store.append_entry(same_time, expected_entries=2)
@@ -268,12 +289,16 @@ class ModerationStoreContract:
         def submit_from(caller: str) -> None:
             def evaluate() -> AuditEntry:
                 calls.append(caller)
+                # Long enough for the other thread to reach its own `submit_once`.
+                time.sleep(0.05)
                 return scored_entry("item-1", Verdict.FLAG)
 
             store = open_store()
-            both_ready.wait(timeout=10)
-            results.append(store.submit_once(ITEM, START, evaluate))
-            close_store(store)
+            try:
+                both_ready.wait(timeout=10)
+                results.append(store.submit_once(ITEM, START, evaluate))
+            finally:
+                close_store(store)
 
         threads = [threading.Thread(target=submit_from, args=(c,)) for c in "ab"]
         for thread in threads:

@@ -11,6 +11,7 @@ import pytest
 from tests.moderation_store_contract import (
     ITEM,
     START,
+    CountingEvaluate,
     ModerationStoreContract,
     OpenStore,
     minutes_after_start,
@@ -59,10 +60,16 @@ class TestSqliteModerationStoreContract(ModerationStoreContract):
         return close_store
 
 
+REPLACE = (
+    "INSERT OR REPLACE INTO audit_entries (sequence, item_id, at, verdict, basis, "
+    "reasons, policy_version) VALUES (1, 'item-1', '', 'allow', 'scores', '[]', '1')"
+)
+
+
 @pytest.mark.parametrize(
     "statement",
-    ["UPDATE audit_entries SET verdict = 'allow'", "DELETE FROM audit_entries"],
-    ids=["an update", "a delete"],
+    ["UPDATE audit_entries SET verdict = 'allow'", "DELETE FROM audit_entries", REPLACE],
+    ids=["an update", "a delete", "a replacement"],
 )
 def test_an_audit_entry_refuses(
     store: SqliteModerationStore, database_path: str, statement: str
@@ -73,6 +80,7 @@ def test_an_audit_entry_refuses(
         connection.execute(statement)
     connection.close()
     assert store.entries_for("item-1") == [stored.latest]
+    assert store.find_item("item-1") == stored
 
 
 def test_a_failure_between_the_entrys_insert_and_the_items_update_leaves_neither(
@@ -106,9 +114,13 @@ def test_a_time_with_no_timezone_is_refused_and_nothing_is_written(
     store: SqliteModerationStore,
 ) -> None:
     no_timezone = datetime(2026, 1, 1, 12, 0)
+    evaluate = CountingEvaluate(scored_entry("item-1", Verdict.FLAG))
     with pytest.raises(ValueError, match="timezone"):
-        submit(store, ITEM, Verdict.FLAG, received_at=no_timezone)
+        store.submit_once(ITEM, no_timezone, evaluate)
     stored = submit(store, ITEM, Verdict.FLAG)
+    with pytest.raises(ValueError, match="timezone"):
+        store.submit_once(ITEM, no_timezone, evaluate)
+    assert evaluate.calls == 0
     with pytest.raises(ValueError, match="timezone"):
         store.append_entry(scored_entry("item-1", Verdict.ALLOW, no_timezone), 1)
     assert store.find_item("item-1") == stored
