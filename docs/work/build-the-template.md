@@ -1,6 +1,6 @@
 # Build the template
 
-Status: planned
+Status: in progress
 
 ## What and why
 
@@ -81,4 +81,8 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Nothing is built. Start at step 1.
+Step 1 is set up in the working folder and `npm run check` passes there on the
+placeholder module `text_moderation/__init__.py` and its test. Nothing is committed.
+What is left of step 1: the first commit and the push, the `check` job passing on
+GitHub, then deleting `docs/agents/START.md` and "Starting a new project" from
+`AGENTS.md`. Step 2 replaces the placeholder test.

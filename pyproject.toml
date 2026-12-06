@@ -1,0 +1,31 @@
+[project]
+name = "text-moderation-template"
+version = "0.0.0"
+description = "A small project to start from when text that people write has to be moderated."
+requires-python = ">=3.12"
+readme = "README.md"
+license = "MIT"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "lefthook",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "ty",
+]
+
+[tool.ruff]
+line-length = 90
+
+[tool.ruff.lint]
+extend-select = ["C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--cov=text_moderation --cov-report=term-missing --cov-fail-under=80"

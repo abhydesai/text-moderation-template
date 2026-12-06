@@ -7,3 +7,15 @@ ai-code-review-findings.answers/
 
 # The keys, copied from `.env.example` and filled in on each machine.
 .env
+
+# Only the shared settings file under .claude/ is tracked.
+.claude/*
+!.claude/settings.json
+
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
