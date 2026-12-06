@@ -13,6 +13,25 @@ It is a template, not a finished product. It builds the least that makes the sys
 work, puts each part that differs between uses behind a swap point, and lists what it
 leaves out and where each would attach.
 
+## What it does
+
+- **Four verdicts.** A caller submits a text and gets allow, flag, block or hold.
+- **Scores from a hosted model.** The text is normalised and scored per category by
+  OpenAI's Moderation API. The project trains no classifier.
+- **A policy file.** The thresholds per category are in one file, checked at start
+  against the classifier's model and categories.
+- **Each item once.** An item is submitted by its id. The same id again returns its
+  verdict without scoring it, and the same id with other text is refused.
+- **Hold and retry.** When the classifier fails, the item is held and scored again
+  later. After the last retry it is flagged as unscored.
+- **A review queue.** Flagged items wait for a person, who allows or blocks each one.
+- **An audit log** of every verdict, retry and review, which is only added to.
+- **An evaluation** of a policy on a labelled set, from saved scores.
+
+It has no HTTP service and no reviewer screen, and it moderates English only. The full
+list of what is left out is in the
+["Not built" table of `docs/SPEC.md`](docs/SPEC.md#not-built-and-where-each-attaches).
+
 ## Status
 
 Every part in `docs/SPEC.md` under "What is built" is built. The tests answer the
