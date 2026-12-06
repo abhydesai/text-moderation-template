@@ -26,3 +26,7 @@ the same day adds a number, as in `2026-12-04.1`.
   OpenAI SDK is the project's first dependency.
 - The command line, `text_moderation/command_line.py`, with the commands `submit`,
   `retry-held`, `queue`, `review` and `history`.
+- The evaluation of a policy's thresholds on a labelled set, in
+  `text_moderation/evaluate_thresholds.py`.
+- `load_policy` raises `InvalidPolicy` for a file it cannot read, so a wrong policy
+  path is printed as a refusal.

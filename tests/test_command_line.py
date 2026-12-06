@@ -56,7 +56,8 @@ class CommandLine:
 
     def submit(self, item_id: str, text: str = "some text") -> object:
         arguments = ("--id", item_id, "--author", "author-1", "--context", "context-1")
-        _, entry = self("submit", *arguments, text=text)
+        code, entry = self("submit", *arguments, text=text)
+        assert code == 0
         return entry
 
     def verdicts_and_bases(self, item_id: str) -> list[tuple[str, str]]:

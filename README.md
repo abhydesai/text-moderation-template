@@ -15,9 +15,11 @@ leaves out and where each would attach.
 
 ## Status
 
-The build is in progress and nothing can be run yet. `docs/SPEC.md` describes what
-will be built and lists what is built so far, and `docs/work/build-the-template.md`
-holds the build steps. This README gains the commands and the setup when they exist.
+The build is in progress. The command line runs: "The command line" in
+`docs/spec/pipeline.md` lists its commands and what each needs. `docs/SPEC.md` describes
+what will be built and lists what is built so far, and `docs/work/build-the-template.md`
+holds the build steps. This README gains the setup and the commands in the last build
+step.
 
 ## How it works
 
