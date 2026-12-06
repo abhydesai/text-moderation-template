@@ -56,7 +56,8 @@ Update this section in the change that builds a part.
 - The OpenAI classifier, tested with the SDK answered from a script. It has not been
   run against the real API yet.
 
-Nothing can be run from a shell yet: there is no command line.
+- The command line, with `submit`, `retry-held`, `queue`, `review` and `history`. The
+  commands `evaluate` and `score-labelled-set` are not built yet.
 
 ## How it works
 

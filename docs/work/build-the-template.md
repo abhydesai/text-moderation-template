@@ -56,7 +56,7 @@ Stage 4
 - [x] 8. `openai_moderation_classifier.py`. Proof: rules 24, 25 and 26.
 - [ ] 8a. By the owner, with a real key: answer each item under "Checked by hand
       against the real API" in `docs/spec/pipeline.md` and write the answers there.
-- [ ] 9. `command_line.py`. Proof: one test calls `run` with a scripted classifier and
+- [x] 9. `command_line.py`. Proof: one test calls `run` with a scripted classifier and
       one temporary database file across calls, and takes four items through the
       commands: allow; flag then a review; block; hold then retries to an unscored
       flag then a review. It checks each history, and rule 19.
@@ -81,7 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 8 are done. Step 8a is waiting on the owner, with a real key. Start at
-step 9, `command_line.py`, on a new branch. `build_openai_client` with an empty key
-raises the SDK's own error, so the command line checks that `OPENAI_API_KEY` is set
-before it builds the classifier for `submit` and `retry-held`.
+Steps 1 to 9 are done. Step 8a is waiting on the owner, with a real key. Start at
+step 10 on a new branch: `evaluate_thresholds.py`, the labelled set and the commands
+`evaluate` and `score-labelled-set`, which `command_line.py` does not have yet. Step
+10a follows it and is the owner's.

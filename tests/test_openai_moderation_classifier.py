@@ -9,12 +9,21 @@ import httpx2
 import pytest
 from openai import OpenAI
 
-from text_moderation.moderation_types import ClassifierError, ClassifierNotSetUp, Scores
+from text_moderation.moderation_pipeline import ModerationPipeline
+from text_moderation.moderation_types import (
+    Basis,
+    ClassifierError,
+    ClassifierNotSetUp,
+    Scores,
+    TextItem,
+    Verdict,
+)
 from text_moderation.openai_moderation_classifier import (
     OPENAI_CATEGORIES,
     OpenAIModerationClassifier,
     build_openai_client,
 )
+from text_moderation.sqlite_moderation_store import SqliteModerationStore
 from text_moderation.threshold_policy import load_policy
 
 KEY = "sk-a-made-up-key"
@@ -77,6 +86,7 @@ def test_it_sends_the_model_and_the_one_text_and_returns_the_apis_scores() -> No
     (request,) = transport.requests
     assert request.url.path == "/v1/moderations"
     assert json.loads(request.content) == {"model": MODEL, "input": TEXT}
+    assert request.headers["authorization"] == f"Bearer {KEY}"
 
 
 def test_the_model_reported_is_the_responses_not_the_one_asked_for() -> None:
@@ -116,6 +126,20 @@ def test_a_refused_key_is_a_classifier_that_is_not_set_up(status: int) -> None:
     with pytest.raises(ClassifierNotSetUp) as raised:
         classifier.score(TEXT)
     assert raised.value.reason == f"http_{status}"
+
+
+def test_an_empty_key_holds_the_item_and_uses_none_of_its_retries() -> None:
+    policy = load_policy(EXAMPLE_POLICY)
+    classifier = OpenAIModerationClassifier(policy.model, lambda: build_openai_client(""))
+    store = SqliteModerationStore(":memory:")
+    pipeline = ModerationPipeline(classifier, policy, store)
+    held = pipeline.submit(TextItem("item-1", TEXT, "author-1", "context-1"))
+    assert (held.verdict, held.basis) == (Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP)
+    assert held.failure == "missing_key"
+    with pytest.raises(ClassifierNotSetUp, match="missing_key"):
+        pipeline.retry_held(limit=10)
+    assert store.entries_for("item-1") == [held]
+    store.close()
 
 
 def time_out(request: httpx2.Request) -> httpx2.Response:

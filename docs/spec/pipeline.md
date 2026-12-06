@@ -132,7 +132,7 @@ its retries and waits for a reviewer.
 `CLASSIFIER_FAILURE`.
 
 The failure codes are a closed set: `timeout`, `unreachable`, `http_<status>`,
-`malformed_response`, `category_mismatch`, `invalid_score` and
+`malformed_response`, `missing_key`, `category_mismatch`, `invalid_score` and
 `unexpected_<ExceptionClassName>`. An exception's message is never stored.
 
 The verdicts an item can move between:
@@ -209,8 +209,8 @@ The SQLite store:
 - `close` closes the connection. Only the thread that made a store object can use it or
   close it.
 - The classifier is called while the write lock is held, so one item is submitted at a
-  time. A second writer waits up to 30 seconds, which is longer than the classifier's
-  limit of 10, and then gets `StoreBusy`. `wait_seconds` sets the wait, and a test
+  time. A second writer waits up to 30 seconds, which is longer than a classifier call
+  usually takes under its limit of 10, and then gets `StoreBusy`. `wait_seconds` sets the wait, and a test
   shortens it.
 
 ## Functions
@@ -292,9 +292,9 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
   `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
   exception is raised, which ends the run. Such entries never count as a retry.
 - A classifier gives the codes `timeout`, `unreachable`, `http_<status>`,
-  `malformed_response`, `category_mismatch` and `invalid_score`. A `ClassifierError`
-  with any other `reason` is stored as `unexpected_<its class name>`, so that a reason
-  which quotes the text is not kept.
+  `malformed_response`, `missing_key`, `category_mismatch` and `invalid_score`. A
+  `ClassifierError` with any other `reason` is stored as `unexpected_<its class name>`,
+  so that a reason which quotes the text is not kept.
 - Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
   including the one about to be written. If the count is at most `policy.retries`, the
   item has a retry left and the entry is hold. Otherwise the entry is flag. Both have
@@ -373,7 +373,15 @@ pipeline is built, not when the file is loaded.
   the model the policy names and one text.
 - `build_openai_client` makes the SDK client with retries off and a time limit of 10
   seconds. Retries are the pipeline's, through `retry_held`. The SDK's own defaults
-  would retry and wait far longer while the store's write lock is held.
+  would retry and wait far longer while the store's write lock is held. The SDK applies
+  the limit to connecting, to sending and to each wait for data, not to the call as a
+  whole, so one call can take longer than 10 seconds. A limit on the whole call is not
+  built.
+- An empty key raises `ClassifierNotSetUp` with the code `missing_key`, so the item is
+  held and uses no retry.
+- The SDK reads `OPENAI_BASE_URL` from the environment and follows a redirect, so the
+  process's own settings decide where a text is sent. `build_openai_client` does not
+  check them.
 - The classifier makes its client on the first call to `score`, so building a classifier
   needs no key.
 - `name` is `"openai-moderation"`. `categories` is the thirteen names of the API's
@@ -417,7 +425,24 @@ test passes it a scripted classifier.
 | `score-labelled-set` | Scores the labelled set against the real API and saves the scores. Run by hand | The policy, the key |
 
 The environment gives `OPENAI_API_KEY`, `MODERATION_POLICY` (a path) and
-`MODERATION_DATABASE` (a path). `.env.example` names them.
+`MODERATION_DATABASE` (a path). `.env.example` names them. The command line reads the
+environment it is given and does not read a `.env` file itself.
+
+It is run as `uv run python -m text_moderation.command_line <command>`.
+
+- `submit`, `review` and each item of `retry-held` and `history` print an audit entry
+  as an object with the entry's fields. `queue` prints a list of review items. A time
+  is ISO 8601 text.
+- A command returns 0. `submit` returns 0 for a hold too: the hold is the verdict.
+- A refusal returns 1 and prints `{"error": "<the error's class>", "message": "..."}`.
+  The refusals are `InvalidItem`, `ConflictingItem`, `InvalidReview`,
+  `ReviewNotPending`, `StoreBusy`, `InvalidPolicy`, `PolicyMismatch`,
+  `ClassifierNotSetUp` from `retry-held`, and `MissingSetting` for a variable the
+  command needs that is not set.
+- A wrong argument, among them a `--limit` below 1, ends the command with the argument
+  parser's own message and the status 2.
+- With no `OPENAI_API_KEY`, `submit` holds the item with the failure `missing_key`,
+  and `retry-held` is refused with `ClassifierNotSetUp`.
 
 ## Rules
 
