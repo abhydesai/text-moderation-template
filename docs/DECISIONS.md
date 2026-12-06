@@ -1,0 +1,143 @@
+# Decisions
+
+A dated log of decisions about this repo: what was chosen, and what was turned down or not
+built.
+
+## Keeping this log
+
+- Add an entry when the user decides for or against something that someone might later
+  question or redo, for example a feature that was considered and not built. Leave out
+  routine implementation detail.
+- Add new entries at the end. Don't edit old entries. To reverse a decision, add a new
+  entry that names the one it replaces.
+- Before proposing a new approach or feature, search this file for an earlier decision on
+  it.
+- When this file gets long, move the older entries to `docs/decisions/` and link to them
+  from here.
+
+## Entry format
+
+```markdown
+### YYYY-MM-DD: the decision in one sentence
+
+- Why: the reason, in a sentence or two.
+- Rejected or not built: what was turned down, and why.
+```
+
+## Log
+
+### 2026-12-05: the project moderates text of any kind, and is not named for chat
+
+- Why: the same pipeline serves a chat message, a comment and an article. Only the item's
+  id, author and context differ, and the project treats all three as opaque.
+- Rejected or not built: the name `chat-moderation-template`, and types named for a
+  chat message. Splitting a long text into parts is not built.
+
+### 2026-12-05: the classifier is OpenAI's Moderation API, and Google's is the named alternative
+
+- Why: OpenAI's categories are all kinds of abuse, the API is free, it takes an API
+  key, and it has a dated model that thresholds can be set against.
+- Rejected or not built: Google's `documents:moderateText` as the built classifier. Its
+  categories include topics such as Finance and Politics, and it needs a Google Cloud
+  project. It is listed in the spec with what a classifier for it would do. Perspective
+  API was not considered further because it shuts down on December 31, 2026. A
+  classifier written or trained in the project, including a list of words, is not
+  built.
+
+### 2026-12-05: the dated model is used, and the policy names it
+
+- Why: OpenAI's guide says the model behind the endpoint is upgraded and that thresholds
+  on its scores may need recalibration. With the dated model named in the policy, a
+  change of model needs a new policy version from the owner.
+- Rejected or not built: `omni-moderation-latest`.
+
+### 2026-12-05: the project is a library with a small command line
+
+- Why: how an application calls the pipeline differs from one use to the next, and the
+  command line lets a person run submit, the queue, a review and a history by hand.
+- Rejected or not built: an HTTP service, and a library with no command line.
+
+### 2026-12-05: a held item is retried, and after its retries a reviewer decides it
+
+- Why: during an outage every item is held. Sending each to a reviewer at once would
+  fill the queue with items that have no scores. An item that still fails after its
+  retries needs a person.
+- Rejected or not built: sending a held item to the review queue at once, and leaving
+  it held with no way out. The policy sets the number of retries, 2 in the example;
+  with 0, a first failure goes to review. A timer that calls `retry_held` is not built.
+
+### 2026-12-05: a failure that is not the item's uses no retry
+
+- Why: a key the provider refuses is a setup fault that a person has to fix. Counted as
+  retries, it would send every item to the review queue with no scores.
+- Rejected or not built: counting every failure as a retry, and a wait between an
+  item's retries, which only delays the same result.
+
+### 2026-12-05: a block threshold is optional per category
+
+- Why: a block has no human look and no appeal, so the owner sets one only where that
+  is acceptable. The example policy sets one on three categories so that every verdict
+  can be reached, and marks its values as not calibrated.
+- Rejected or not built: a block threshold required on every category, and an example
+  policy with none.
+
+### 2026-12-05: a known id with different content is refused
+
+- Why: returning the stored verdict would let edited text keep the verdict its first
+  version earned. The same content under the same id returns the stored verdict.
+- Rejected or not built: returning the first verdict whatever the content.
+
+### 2026-12-05: a small evaluation command is built, on a labelled set written for the project
+
+- Why: weighing a false positive against a false negative needs the count of each at a
+  candidate threshold. The command reads saved scores, so the checks need no key.
+- Rejected or not built: no evaluation at all. A loader for a public labelled dataset
+  is not built.
+
+### 2026-12-05: the labelled set has harmful examples in five categories only
+
+- Why: the set is committed in the repo, and it should not hold the most offensive
+  kinds of text. Harassment, harassment/threatening, hate, hate/threatening and violence
+  are enough to show how a threshold is chosen.
+- Rejected or not built: harmful examples for the other eight categories, among them
+  sexual/minors and self-harm/instructions.
+
+### 2026-12-05: the classifier's categories keep the provider's names
+
+- Why: OpenAI's thirteen categories and Google's sixteen do not correspond, so a policy
+  is written for one classifier.
+- Rejected or not built: one list of categories for every classifier.
+
+### 2026-12-05: the queue, a review and a history need only the store
+
+- Why: a reviewer has no use for the classifier's key, and should be able to decide
+  flagged items while the classifier is down.
+- Rejected or not built: these three operations on the pipeline, which cannot be built
+  without a policy and a classifier.
+
+### 2026-12-05: the review queue is a query over the flagged items
+
+- Why: a separate queue is a second write that can fail apart from the verdict.
+- Rejected or not built: a queue table or a broker. Assigning an item to a reviewer and
+  a lock that expires are not built.
+
+### 2026-12-05: the classifier is called inside the store's write transaction
+
+- Why: it gives one classifier call and one entry per id when two submissions arrive
+  together, with no lease or recovery worker.
+- Rejected or not built: scoring first and inserting after, which can score one id
+  twice. The cost is one submission at a time; a use with more traffic replaces the
+  store. A retry is not scored inside the lock: its append is refused if another run
+  added an entry first, at the cost of one classifier call.
+
+### 2026-12-05: the OpenAI classifier is built on the OpenAI SDK
+
+- Why: it is the client a production caller of the API uses.
+- Rejected or not built: an HTTP client written by hand, with `httpx` or with the
+  standard library.
+
+### 2026-12-05: audit entries hold no text
+
+- Why: erasing an item's text must not need a change to a log that is only added to.
+- Rejected or not built: a copy of the text in each entry. A reviewer's note is stored
+  as written, so it is the one field a person can put text into.

@@ -1,0 +1,482 @@
+# Pipeline
+
+The modules, the types, the functions and the rules the tests check. `docs/SPEC.md` has
+the overview and the path of one item.
+
+## Modules
+
+The package is `text_moderation`.
+
+| Module | What it holds |
+|---|---|
+| `moderation_types.py` | The data types, the two interfaces and the errors |
+| `normalise_text.py` | `normalise_text` |
+| `threshold_policy.py` | `load_policy` and `decide` |
+| `openai_moderation_classifier.py` | The classifier that calls OpenAI's Moderation API, and the function that builds its SDK client |
+| `sqlite_moderation_store.py` | The store in one SQLite file |
+| `moderation_pipeline.py` | `ModerationPipeline`: submit and retry |
+| `moderation_records.py` | `ModerationRecords`: the review queue, a review and a history |
+| `evaluate_thresholds.py` | The evaluation of a policy on the labelled set |
+| `command_line.py` | The command line, and the one place the parts are put together |
+
+`policy.example.toml` is the example policy. `evaluation/` holds the labelled set and
+its saved scores. A scripted classifier for the tests lives under `tests/`.
+
+## Types
+
+```python
+class Verdict(StrEnum):    # ALLOW, FLAG, BLOCK, HOLD
+class Basis(StrEnum):      # SCORES, CLASSIFIER_FAILURE, CLASSIFIER_NOT_SET_UP, REVIEW
+
+@dataclass(frozen=True)
+class TextItem:
+    item_id: str
+    text: str
+    author_id: str         # opaque, never interpreted
+    context_id: str        # the conversation or page the text belongs to; opaque
+
+@dataclass(frozen=True)
+class Scores:
+    by_category: Mapping[str, float]
+    model_reported: str    # the model name in the provider's response
+
+@dataclass(frozen=True)
+class CategoryThresholds:
+    flag_at: float | None
+    block_at: float | None
+
+@dataclass(frozen=True)
+class Policy:
+    version: str
+    owner: str
+    classifier: str
+    model: str             # the model the classifier is asked for
+    retries: int
+    thresholds: Mapping[str, CategoryThresholds]
+
+@dataclass(frozen=True)
+class Reason:
+    category: str
+    score: float
+    threshold: float       # the threshold that was reached
+
+@dataclass(frozen=True)
+class AuditEntry:
+    item_id: str
+    at: datetime                         # timezone-aware, UTC
+    verdict: Verdict
+    basis: Basis
+    reasons: tuple[Reason, ...]
+    scores: Mapping[str, float] | None
+    classifier: str | None
+    model_asked: str | None
+    model_reported: str | None
+    policy_version: str
+    failure: str | None                  # a failure code, never a message
+    reviewer_id: str | None
+    note: str | None
+
+@dataclass(frozen=True)
+class StoredItem:
+    item: TextItem
+    received_at: datetime
+    latest: AuditEntry
+    entry_count: int
+
+@dataclass(frozen=True)
+class ReviewItem:
+    item_id: str
+    author_id: str
+    context_id: str
+    text: str                            # as written
+    received_at: datetime
+    flagged_at: datetime
+    scores: Mapping[str, float] | None   # None for an unscored item
+    reasons: tuple[Reason, ...]
+    classifier: str
+    model_asked: str
+    policy_version: str
+    failure: str | None                  # set for an unscored item
+    attempts: int
+
+class ClassifierError(Exception)         # carries reason: str, a failure code
+class ClassifierNotSetUp(ClassifierError)
+class InvalidItem(Exception)
+class InvalidPolicy(Exception)
+class InvalidReview(Exception)
+class PolicyMismatch(Exception)
+class ConflictingItem(Exception)
+class ReviewNotPending(Exception)
+class StoreBusy(Exception)
+```
+
+What an audit entry holds, by its basis:
+
+| Field | `SCORES` | `CLASSIFIER_FAILURE` | `CLASSIFIER_NOT_SET_UP` | `REVIEW` |
+|---|---|---|---|---|
+| `verdict` | allow, flag or block | hold or flag | hold | allow or block |
+| `reasons` | the categories that reached the verdict's threshold, ordered by category; empty for allow | empty | empty | empty |
+| `scores` | every score | `None` | `None` | `None` |
+| `classifier`, `model_asked` | set | set | set | `None` |
+| `model_reported` | set | `None` | `None` | `None` |
+| `policy_version` | the active policy's | the active policy's | the active policy's | copied from the flag entry it resolves |
+| `failure` | `None` | a failure code | a failure code | `None` |
+| `reviewer_id` | `None` | `None` | `None` | set |
+| `note` | `None` | `None` | `None` | the reviewer's note, or `None` |
+
+An entry with verdict `FLAG` and basis `CLASSIFIER_FAILURE` is an unscored item: it used
+its retries and waits for a reviewer.
+
+`attempts` is the number of an item's entries with the basis `SCORES` or
+`CLASSIFIER_FAILURE`.
+
+The failure codes are a closed set: `timeout`, `unreachable`, `http_<status>`,
+`malformed_response`, `category_mismatch`, `invalid_score` and
+`unexpected_<ExceptionClassName>`. An exception's message is never stored.
+
+The verdicts an item can move between:
+
+| From | To | By |
+|---|---|---|
+| new | allow, flag, block, hold | `submit` |
+| hold | allow, flag, block, hold | `retry_held` |
+| flag | allow, block | `review` |
+
+Allow and block are final.
+
+## Interfaces
+
+The classifier and the store are interfaces. The normaliser and the clock are functions
+passed in.
+
+```python
+class Classifier(Protocol):
+    name: str
+    model: str  # the model asked for
+    categories: frozenset[str]  # the provider's names, unchanged
+
+    def score(self, text: str) -> Scores: ...  # raises ClassifierError
+
+
+class ModerationStore(Protocol):
+    # raises ConflictingItem, StoreBusy
+    def submit_once(
+        self,
+        item: TextItem,
+        received_at: datetime,
+        evaluate: Callable[[], AuditEntry],
+    ) -> StoredItem: ...
+    def find_item(self, item_id: str) -> StoredItem | None: ...
+    # raises StoreBusy
+    def append_entry(self, entry: AuditEntry, expected_entries: int) -> bool: ...
+    def list_by_verdict(self, verdict: Verdict, limit: int) -> list[StoredItem]: ...
+    def entries_for(self, item_id: str) -> list[AuditEntry]: ...
+```
+
+`score` raises `ClassifierNotSetUp` when the provider refuses the caller, for example a
+wrong key. That failure is not the item's, and no retry helps with it.
+
+What a store must hold:
+
+- `submit_once` takes the write lock before it looks the id up. For a new id it calls
+  `evaluate`, then writes the item and the entry together. For a known id with the same
+  content it returns the stored item and does not call `evaluate`. For a known id with
+  different content it raises `ConflictingItem`. If `evaluate` raises, nothing is
+  written.
+- The same content means the same `text` as written, the same `author_id` and the same
+  `context_id`. Nothing is normalised for the comparison.
+- `append_entry` appends only if the item has exactly `expected_entries` entries.
+  Otherwise it returns `False` and writes nothing. The check, the new entry and the
+  item's latest verdict are one transaction.
+- The store gives each entry a sequence number. `entries_for` returns entries in that
+  order, and an item's latest entry is the one with the highest number. The time in
+  `at` is not used for order.
+- `list_by_verdict` returns the oldest `limit` items with that latest verdict, ordered
+  by `received_at`, then `item_id`.
+- No entry is changed or deleted.
+
+The SQLite store:
+
+- Two tables: the items, each with its latest verdict and its entry count, and the
+  audit entries, with triggers that refuse an update or a delete.
+- One store object holds one connection. Two callers at the same moment use two store
+  objects on the same file.
+- `submit_once` and `append_entry` start with `BEGIN IMMEDIATE`.
+- The classifier is called while the write lock is held, so one item is submitted at a
+  time. A second writer waits up to 30 seconds, which is longer than the classifier's
+  limit of 10, and then gets `StoreBusy`. `wait_seconds` sets the wait, and a test
+  shortens it.
+
+## Functions
+
+```python
+def normalise_text(text: str) -> str
+def load_policy(path: Path) -> Policy                    # raises InvalidPolicy
+def decide(
+    scores: Mapping[str, float], policy: Policy
+) -> tuple[Verdict, tuple[Reason, ...]]
+def utc_now() -> datetime
+
+def build_openai_client(
+    api_key: str, http_client: httpx.Client | None = None
+) -> OpenAI
+class OpenAIModerationClassifier:                        # a Classifier
+    def __init__(self, model: str, make_client: Callable[[], OpenAI]) -> None
+    def score(self, text: str) -> Scores
+
+class SqliteModerationStore:                             # a ModerationStore
+    def __init__(self, database_path: str, wait_seconds: float = 30.0) -> None
+
+class ModerationPipeline:
+    def __init__(
+        self,
+        classifier: Classifier,
+        policy: Policy,
+        store: ModerationStore,
+        normalise: Callable[[str], str] = normalise_text,
+        now: Callable[[], datetime] = utc_now,
+    ) -> None                                            # raises PolicyMismatch
+    def submit(self, item: TextItem) -> AuditEntry
+        # raises InvalidItem, ConflictingItem, StoreBusy
+    def retry_held(self, limit: int) -> list[AuditEntry]
+        # raises ClassifierNotSetUp, StoreBusy
+
+class ModerationRecords:
+    def __init__(
+        self, store: ModerationStore, now: Callable[[], datetime] = utc_now
+    ) -> None
+    def pending_reviews(self, limit: int) -> list[ReviewItem]
+    def review(
+        self, item_id: str, reviewer_id: str, verdict: Verdict,
+        note: str | None = None,
+    ) -> AuditEntry                    # raises InvalidReview, ReviewNotPending, StoreBusy
+    def history(self, item_id: str) -> list[AuditEntry]
+
+def run(
+    argv: Sequence[str], environ: Mapping[str, str], stdin: TextIO, stdout: TextIO,
+    classifier: Classifier | None = None,
+) -> int
+```
+
+`ModerationRecords` needs no classifier, no policy and no key, so a reviewer can work
+while the classifier is down.
+
+### Submit
+
+1. An empty `item_id`, `author_id` or `context_id` raises `InvalidItem` before the store
+   is touched.
+2. Inside `submit_once`, for a new id: the text is normalised, and text that is empty
+   after normalising raises `InvalidItem`. The classifier scores the normalised text.
+3. Valid scores go to `decide`, and the entry has the basis `SCORES`.
+4. A failure gives the entry described under "A classifier failure".
+
+A caller that got hold or flag learns the later verdict by submitting the same item
+again, which returns its current entry.
+
+### A classifier failure
+
+A failure is any exception from `score`, scores whose categories are not exactly the
+policy's (`category_mismatch`), or a score that is not a finite number from 0 to 1
+(`invalid_score`).
+
+- `ClassifierNotSetUp`: in `submit`, the entry is hold with the basis
+  `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
+  exception is raised, which ends the run. Such entries never count as a retry.
+- Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
+  including the one about to be written. If the count is at most `policy.retries`, the
+  item has a retry left and the entry is hold. Otherwise the entry is flag. Both have
+  the basis `CLASSIFIER_FAILURE`.
+
+With 2 retries: the first failure is hold, the first failed retry is hold, the second
+failed retry is flag. With 0 retries the first failure is flag.
+
+### Retry
+
+`retry_held(limit)` takes the oldest `limit` held items. For each it normalises and
+scores the text with the active policy and normaliser, whatever policy the item was
+first submitted under, and appends one entry with `append_entry` and the item's
+`entry_count`. An append that is refused, because another run got there first, is left
+out of the result. A `limit` below 1 raises `ValueError`.
+
+### Review
+
+`pending_reviews(limit)` takes the oldest `limit` items whose latest verdict is flag and
+builds a `ReviewItem` from each item and its latest entry, the flag. `flagged_at` is
+that entry's `at`, and the scores, the reasons, the classifier, the model, the policy
+version and the failure are that entry's. A `limit` below 1 raises `ValueError`.
+
+`review` appends one entry with the basis `REVIEW`, with `append_entry` and the item's
+`entry_count`. An item that is unknown, or whose latest verdict is not flag, raises
+`ReviewNotPending`, and so does an append that is refused because another review got
+there first.
+
+`history` returns the item's entries in the store's order.
+
+### The normaliser
+
+In this order:
+
+1. Delete each character whose Unicode category is `Cc` or `Cf` and for which
+   `str.isspace()` is false. This removes zero-width characters.
+2. Apply Unicode NFKC.
+3. Replace each run of characters for which `str.isspace()` is true with one space.
+4. Strip the ends.
+
+It does not change case and does not map look-alike characters, because both change the
+text the classifier was trained on. It is written for English: step 1 removes a joiner
+that some scripts use inside words.
+
+### The decision
+
+A score at or above a category's `block_at` gives block. If none does, a score at or
+above a category's `flag_at` gives flag. If none does, allow. A threshold that is not
+set is never reached. `reasons` holds the categories that reached the threshold of the
+verdict only: for a block, the categories at or above their `block_at`.
+
+### The policy file
+
+TOML. The top-level keys are `version`, `owner`, `classifier`, `model` and `retries`.
+Each category has a table `[thresholds."<category>"]` with an optional `flag_at` and an
+optional `block_at`. A table with neither means the category is ignored on purpose.
+
+`load_policy` raises `InvalidPolicy` for: a missing top-level key; a key or a table key
+it does not know; an empty `version` or `owner`; `retries` that is not a whole number of
+0 or more, or is a boolean; a threshold that is a boolean, not a number, not finite or
+outside 0 to 1; a `flag_at` above its `block_at`.
+
+Whether the policy's categories are exactly the classifier's is checked when the
+pipeline is built, not when the file is loaded.
+
+### The OpenAI classifier
+
+- It is built on the OpenAI SDK for Python and calls the SDK's moderation method with
+  the model the policy names and one text.
+- `build_openai_client` makes the SDK client with retries off and a time limit of 10
+  seconds. Retries are the pipeline's, through `retry_held`. The SDK's own defaults
+  would retry and wait far longer while the store's write lock is held.
+- The classifier makes its client on the first call to `score`, so building a classifier
+  needs no key.
+- `name` is `"openai-moderation"`. `categories` is the thirteen names of the API's
+  response: harassment, harassment/threatening, hate, hate/threatening, illicit,
+  illicit/violent, self-harm, self-harm/intent, self-harm/instructions, sexual,
+  sexual/minors, violence, violence/graphic.
+- It reads the one result's `category_scores` under the API's names, with the slash and
+  the hyphen, not under the SDK's Python attribute names. It reads the response's
+  `model` into `Scores.model_reported`.
+- It does not use `flagged`, `categories` or `category_applied_input_types`: those are
+  the provider's policy, and the thresholds are the owner's.
+- HTTP 401 or 403 raises `ClassifierNotSetUp`. A timeout, a connection error, another
+  error status, or a response it cannot read as exactly one result with scores raises
+  `ClassifierError` with the code `timeout`, `unreachable`, `http_<status>` or
+  `malformed_response`. The error holds neither the key nor the text.
+
+### The model names
+
+The policy's `model` is compared with `Classifier.model`, the model asked for, when the
+pipeline is built, and with the model asked for in the saved scores. The model the
+response reports is recorded in the entry and compared with nothing.
+
+### The command line
+
+`text-moderation`, with these commands. Each prints JSON. `run` is the entry point; a
+test passes it a scripted classifier.
+
+| Command | What it does | Needs |
+|---|---|---|
+| `submit --id --author --context` | Reads the text from standard input and prints the verdict | The policy, the database, the key |
+| `retry-held --limit` | Scores held items again | The policy, the database, the key |
+| `queue --limit` | Lists the items waiting for review | The database |
+| `review <id> --reviewer --verdict --note` | Records a reviewer's allow or block | The database |
+| `history <id>` | Prints an item's audit entries | The database |
+| `evaluate` | Evaluates the policy on the labelled set from the saved scores | The policy |
+| `score-labelled-set` | Scores the labelled set against the real API and saves the scores. Run by hand | The policy, the key |
+
+The environment gives `OPENAI_API_KEY`, `MODERATION_POLICY` (a path) and
+`MODERATION_DATABASE` (a path). `.env.example` names them.
+
+## Rules
+
+Each rule is one or more tests. The pipeline's tests use the scripted classifier. A test
+of two callers at the same moment uses two store objects on one temporary file.
+
+1. Submitting the same item twice returns the same entry, calls the classifier once and
+   leaves one audit entry. After a review, submitting it again returns the review's
+   entry.
+2. Two submissions of one new id at the same moment give one stored item, one call of
+   `evaluate` and one entry.
+3. A known id with a different text, author or context raises `ConflictingItem`, writes
+   nothing and does not call the classifier.
+4. `normalise_text` removes zero-width and control characters, applies NFKC, leaves one
+   space for each run of whitespace, and gives the same result when applied twice to
+   each case in its test.
+5. The classifier receives the normalised text. The store and the review item hold the
+   text as written.
+6. An empty id, author or context, or text that is empty after normalising, raises
+   `InvalidItem`. Nothing is stored and the classifier is not called.
+7. `decide`: a score equal to a threshold reaches it; block wins over flag; a threshold
+   that is not set is never reached; below every threshold gives allow.
+8. `reasons` holds exactly the categories that reached the threshold of the verdict,
+   ordered by category, each with its score and that threshold. With one category above
+   its block threshold and another above its flag threshold only, it holds the first.
+9. A classifier failure never gives allow, block or a flag with scores. Its entry holds
+   a failure code from the closed set, and an exception whose message quotes the text
+   leaves no part of the message in the entry.
+10. Scores whose categories differ from the policy's give the code `category_mismatch`,
+    and a score that is not a finite number from 0 to 1 gives `invalid_score`.
+11. `load_policy` raises `InvalidPolicy` for each case listed under "The policy file",
+    among them a misspelt `flag_at`.
+12. Building the pipeline raises `PolicyMismatch` when the policy's classifier name,
+    model or set of categories differs from the classifier's.
+13. `retry_held` touches only held items, the oldest `limit` of them. A retry that
+    succeeds moves the item to the verdict its scores give.
+14. With a policy of 2 retries, an item that fails at submit and at both retries has
+    the entries hold, hold, flag, the last with the basis `CLASSIFIER_FAILURE`, and is
+    in the review queue with no scores and 3 attempts. With 0 retries, a failure at
+    submit gives that flag at once.
+15. A `ClassifierNotSetUp` at submit gives hold with the basis `CLASSIFIER_NOT_SET_UP`.
+    In `retry_held` it appends nothing and is raised. Neither uses a retry.
+16. Two `retry_held` runs at the same moment, both failing, append one entry for an
+    item, not two.
+17. `pending_reviews` returns the oldest `limit` items whose latest verdict is flag, and
+    no other item.
+18. `review` raises `InvalidReview` for a verdict other than allow or block or an empty
+    reviewer id, and `ReviewNotPending` for an item that is unknown, not flagged or
+    already reviewed. Of two reviews of one item at the same moment, one succeeds.
+19. `queue`, `review` and `history` work with no key and no policy file.
+20. Every first submission, every retry that is not refused, and every review appends
+    exactly one entry. An item's current verdict is the last entry of its history, also
+    when two entries have the same time.
+21. The SQLite store refuses an update or a delete of an audit entry.
+22. `submit_once` on a known id and `append_entry` with the wrong count change nothing.
+    A failure between the entry's insert and the update of the latest verdict leaves
+    neither. A writer that waits past the limit gets `StoreBusy`. These run as contract
+    tests against any store, except the failure between the two writes, which is a test
+    of the SQLite store.
+23. Every entry has a UTC time, a policy version and the fields its basis gives in the
+    table under "Types".
+24. The key and the item's text appear in no field the pipeline writes to an audit
+    entry and in no `ClassifierError`. A reviewer's note is stored as written.
+25. The OpenAI classifier, with the SDK given a transport that answers from a script in
+    the API's JSON: the client has retries off and the 10-second limit; it sends the
+    model and the one text; it returns `Scores` under the API's thirteen names; it
+    ignores `flagged`; it raises `ClassifierNotSetUp` for 401 and 403 and
+    `ClassifierError` for
+    a timeout, a 500 and a malformed response.
+26. `policy.example.toml` loads, and names the classifier `openai-moderation`, the
+    model `omni-moderation-2024-09-26` and exactly the classifier's thirteen categories.
+27. The evaluation's counts are right on a set built in the test. `load_saved_scores`
+    refuses each case listed in `docs/spec/thresholds-and-evaluation.md`, and
+    `score-labelled-set` sends the classifier the normalised text.
+28. The tests open no network connection: a fixture makes any connection fail.
+
+## Checked by hand against the real API
+
+The documentation read does not settle these. The owner checks them once with a real
+key, in the build step that adds the OpenAI classifier, and the answers are written here
+with the date. "Not published as of the check" is an answer.
+
+- Whether the response's `model` is the name asked for or another name.
+- The category names in the response, against the thirteen above.
+- What an error response looks like, and the status for a wrong key.
+- Whether there is a limit on the length of a text.
+- Whether the dated model has a date of withdrawal.
