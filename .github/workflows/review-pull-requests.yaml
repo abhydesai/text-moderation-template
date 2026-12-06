@@ -1,0 +1,49 @@
+name: AI code review
+
+# The thin workflow. A project copies this file as it is and adds the two model keys
+# to its Actions secrets. GitHub runs the default branch's copy of it, so a pull
+# request cannot edit the review that judges it.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  # The override: a person lifts the round cap for one commit.
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The pull request's number
+        required: true
+        type: string
+      commit:
+        description: The pull request's head commit, in full
+        required: true
+        type: string
+
+permissions: {}
+
+# A new commit cancels the review of the same pull request that is still running.
+concurrency:
+  group: ai-code-review-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Skipped: a draft, a pull request from a fork, and one into another branch
+    # than the default one.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch)
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      statuses: write
+    uses: abhydesai/ai-code-review/.github/workflows/ai-code-review.yaml@main
+    with:
+      pull_request: ${{ inputs.pull_request }}
+      commit: ${{ inputs.commit }}
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
