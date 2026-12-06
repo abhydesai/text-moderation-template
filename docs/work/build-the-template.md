@@ -25,7 +25,7 @@ answer under "Checked by hand" itself.
 
 Stage 1
 
-- [ ] 1. Checks, hooks and CI as `docs/agents/CHECKS.md` describes, for the Python half
+- [x] 1. Checks, hooks and CI as `docs/agents/CHECKS.md` describes, for the Python half
       only, with the agent hooks for Claude Code. The frontend tools and Playwright
       are left out, in the commands and in CI, and `check:quick` runs the same as
       `check`. Proof: `npm run check` passes on a placeholder module and test, and the
@@ -81,8 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Step 1 is set up in the working folder and `npm run check` passes there on the
-placeholder module `text_moderation/__init__.py` and its test. Nothing is committed.
-What is left of step 1: the first commit and the push, the `check` job passing on
-GitHub, then deleting `docs/agents/START.md` and "Starting a new project" from
-`AGENTS.md`. Step 2 replaces the placeholder test.
+Step 1 is done: the `check` job passed on GitHub and the start instructions are
+deleted. Start at step 2, which replaces the placeholder test
+`tests/test_package_imports.py` and the `PACKAGE_NAME` line in
+`text_moderation/__init__.py`.
