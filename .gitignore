@@ -12,6 +12,9 @@ ai-code-review-findings.answers/
 .claude/*
 !.claude/settings.json
 
+# The SQLite file the store keeps, when `MODERATION_DATABASE` names one in the repo.
+*.db
+
 .venv/
 node_modules/
 __pycache__/

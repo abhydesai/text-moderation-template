@@ -15,10 +15,9 @@ leaves out and where each would attach.
 
 ## Status
 
-Every part in `docs/SPEC.md` under "What is built" is built and tested with a scripted
-classifier. Two things wait on a run with a real key: the OpenAI classifier has not
-been run against the real API, and the labelled set's saved scores are not committed,
-so `evaluate` is refused until `score-labelled-set` has been run.
+Every part in `docs/SPEC.md` under "What is built" is built. The tests answer the
+classifier from a script and call no service. The OpenAI classifier was also run against
+the real API, and `docs/spec/pipeline.md` records what that showed.
 
 ## Set up
 
@@ -128,11 +127,10 @@ with where each would attach in the
 | `docs/spec/thresholds-and-evaluation.md` | Who sets the thresholds, the example policy and the evaluation command |
 | `docs/DECISIONS.md` | What was chosen and what was turned down |
 | `docs/TECH_STACK.md` | The main technology choices |
-| `docs/work/build-the-template.md` | The build steps |
 | `text_moderation/` | The library and the command line. "Modules" in `docs/spec/pipeline.md` lists each module |
 | `tests/` | The tests, with the scripted classifier and the tests of the store's contract |
 | `policy.example.toml` | The example policy |
-| `evaluation/labelled_items.jsonl` | The labelled set |
+| `evaluation/labelled_items.jsonl`, `evaluation/saved_scores.jsonl` | The labelled set, and the scores the example policy's model gave it |
 | `package.json`, `pyproject.toml`, `lefthook.yml`, `.gitleaks.toml` | The checks and the pre-commit hook |
 | `.github/workflows/ci.yaml` | The `check` job, which runs `npm run check` on every push |
 | `.github/workflows/review-pull-requests.yaml`, `.ai-code-review.toml` | The review of each pull request by `ai-code-review`, and its settings |
