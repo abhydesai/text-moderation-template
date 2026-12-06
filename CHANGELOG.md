@@ -16,5 +16,6 @@ the same day adds a number, as in `2026-12-04.1`.
 - The store in one SQLite file, `text_moderation/sqlite_moderation_store.py`, and the
   tests of the store's contract in `tests/moderation_store_contract.py`, which another
   store can be run against.
-- `ModerationPipeline.submit` in `text_moderation/moderation_pipeline.py`, and
-  `utc_now` in `text_moderation/utc_clock.py`.
+- `ModerationPipeline`, with `submit` and `retry_held`, in
+  `text_moderation/moderation_pipeline.py`, and `utc_now` in
+  `text_moderation/utc_clock.py`.

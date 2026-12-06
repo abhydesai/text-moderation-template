@@ -46,7 +46,7 @@ Stage 3
       that refuses a network connection. Proof: rules 1 (without the review), 3, 5
       (without the review item), 6, 9, 10, 12 and 28, what rules 14 and 15 say of a
       submission, and rules 20 and 23 for a submission.
-- [ ] 6. `retry_held`. Proof: rules 13 to 16 (rule 14 without the review queue), and
+- [x] 6. `retry_held`. Proof: rules 13 to 16 (rule 14 without the review queue), and
       rules 20 and 23 for a retry.
 - [ ] 7. `ModerationRecords`. Proof: rules 17 and 18, the rest of rules 1, 5 and 14,
       and rules 20 and 23 for a review.
@@ -81,9 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 5 are done. Start at step 6, `retry_held`, on a new branch. `_evaluate` in
-`moderation_pipeline.py` treats every failure as the item's first; a retry has to count
-the item's earlier entries with the basis `CLASSIFIER_FAILURE`, and has to raise
-`ClassifierNotSetUp` where `submit` writes a hold. A test already loads
-`policy.example.toml` and checks its values; the comparison with the classifier's
-thirteen categories, the rest of rule 26, waits for step 8.
+Steps 1 to 6 are done. Start at step 7, `ModerationRecords`, on a new branch. It closes
+what steps 5 and 6 left of rules 1, 5 and 14: the review, the review item and the review
+queue. A test already loads `policy.example.toml` and checks its values; the comparison
+with the classifier's thirteen categories, the rest of rule 26, waits for step 8.

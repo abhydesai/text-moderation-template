@@ -1,6 +1,5 @@
-"""`ModerationPipeline`: takes a submitted item to its first verdict."""
+"""`ModerationPipeline`: scores a submitted item, and scores held items again."""
 
-import math
 import re
 from collections.abc import Callable
 from datetime import datetime
@@ -23,14 +22,14 @@ from text_moderation.normalise_text import normalise_text
 from text_moderation.threshold_policy import decide
 from text_moderation.utc_clock import utc_now
 
-_FAILURE_CODE = re.compile(
-    r"timeout|unreachable|http_\d{3}|malformed_response|category_mismatch"
-    r"|invalid_score|unexpected_[A-Za-z_][A-Za-z0-9_]*"
+# The codes a classifier may give. Every `unexpected_` code is built here.
+_CLASSIFIER_CODE = re.compile(
+    r"timeout|unreachable|http_\d{3}|malformed_response|category_mismatch|invalid_score"
 )
 
 
 class ModerationPipeline:
-    """Normalises, scores and decides a submitted item, and stores the verdict."""
+    """Normalises, scores and decides an item, and stores each verdict as an entry."""
 
     def __init__(
         self,
@@ -55,25 +54,53 @@ class ModerationPipeline:
         stored = self._store.submit_once(item, self._now(), lambda: self._evaluate(item))
         return stored.latest
 
+    def retry_held(self, limit: int) -> list[AuditEntry]:
+        """Score the oldest `limit` held items again and return the entries appended.
+
+        A classifier that is not set up ends the run with `ClassifierNotSetUp`.
+        """
+        if limit < 1:
+            raise ValueError("`limit` is below 1")
+        appended = []
+        for held in self._store.list_by_verdict(Verdict.HOLD, limit):
+            entry = self._retry(held.item)
+            # Another run that got to the item first has changed its entry count.
+            if self._store.append_entry(entry, held.entry_count):
+                appended.append(entry)
+        return appended
+
     def _evaluate(self, item: TextItem) -> AuditEntry:
         normalised = self._normalise(item.text)
         if not normalised:
             raise InvalidItem("the text is empty after normalising")
         try:
-            scores = self._valid_scores(normalised)
+            return self._scored_entry(item.item_id, normalised)
         except ClassifierNotSetUp as error:
             return self._failure_entry(
                 item.item_id, Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, error.reason
             )
         except ClassifierError as error:
-            # This is the item's first failure, so it has a retry left if there is one.
-            verdict = Verdict.HOLD if self._policy.retries >= 1 else Verdict.FLAG
-            return self._failure_entry(
-                item.item_id, verdict, Basis.CLASSIFIER_FAILURE, error.reason
+            return self._failed_attempt_entry(item.item_id, 0, error.reason)
+
+    def _retry(self, item: TextItem) -> AuditEntry:
+        try:
+            return self._scored_entry(item.item_id, self._normalise(item.text))
+        except ClassifierNotSetUp:
+            raise
+        except ClassifierError as error:
+            earlier_failures = sum(
+                entry.basis is Basis.CLASSIFIER_FAILURE
+                for entry in self._store.entries_for(item.item_id)
             )
+            return self._failed_attempt_entry(
+                item.item_id, earlier_failures, error.reason
+            )
+
+    def _scored_entry(self, item_id: str, normalised: str) -> AuditEntry:
+        scores = self._valid_scores(normalised)
         verdict, reasons = decide(scores.by_category, self._policy)
         return AuditEntry(
-            item_id=item.item_id,
+            item_id=item_id,
             at=self._now(),
             verdict=verdict,
             basis=Basis.SCORES,
@@ -89,22 +116,41 @@ class ModerationPipeline:
         )
 
     def _valid_scores(self, text: str) -> Scores:
-        """Score the text, or raise a `ClassifierError` whose reason is a failure code."""
+        """Score the text, or raise a `ClassifierError` whose reason is a failure code.
+
+        The error raised has no link to the classifier's own, whose message may quote
+        the text: it is made from the code alone and raised outside the handler.
+        """
+        try:
+            return self._checked_scores(text)
+        except ClassifierNotSetUp as error:
+            failure: ClassifierError = ClassifierNotSetUp(error.reason)
+        except ClassifierError as error:
+            failure = ClassifierError(error.reason)
+        raise failure
+
+    def _checked_scores(self, text: str) -> Scores:
+        """As `_valid_scores`, but the error is chained to the classifier's own."""
         try:
             scores = self._classifier.score(text)
-        except ClassifierError as error:
-            if _FAILURE_CODE.fullmatch(error.reason):
-                raise
-            # A reason that is not a failure code may quote the text, so it is dropped.
-            raise type(error)(f"unexpected_{type(error).__name__}") from None
+        except ClassifierNotSetUp as error:
+            raise ClassifierNotSetUp(_failure_code(error)) from error
         # Any exception from `score` is a failure, whatever its class.
         except Exception as error:
-            raise ClassifierError(f"unexpected_{type(error).__name__}") from error
+            raise ClassifierError(_failure_code(error)) from error
         if scores.by_category.keys() != self._policy.thresholds.keys():
             raise ClassifierError("category_mismatch")
         if not all(_is_a_score(score) for score in scores.by_category.values()):
             raise ClassifierError("invalid_score")
         return scores
+
+    def _failed_attempt_entry(
+        self, item_id: str, earlier_failures: int, failure: str
+    ) -> AuditEntry:
+        """Hold while the item has a retry left, counting this failure. Flag after."""
+        has_a_retry_left = earlier_failures + 1 <= self._policy.retries
+        verdict = Verdict.HOLD if has_a_retry_left else Verdict.FLAG
+        return self._failure_entry(item_id, verdict, Basis.CLASSIFIER_FAILURE, failure)
 
     def _failure_entry(
         self, item_id: str, verdict: Verdict, basis: Basis, failure: str
@@ -145,8 +191,24 @@ def _refuse_a_policy_for_another_classifier(
         )
 
 
+def _failure_code(error: Exception) -> str:
+    """The code a classifier gave, or one built from the exception's class.
+
+    A reason that is not a failure code may quote the text, so it is not kept.
+    """
+    reason = getattr(error, "reason", None)
+    if (
+        isinstance(error, ClassifierError)
+        and isinstance(reason, str)
+        and _CLASSIFIER_CODE.fullmatch(reason)
+    ):
+        return reason
+    return f"unexpected_{type(error).__name__}"
+
+
 def _is_a_score(value: object) -> bool:
     # A boolean is an `int` in Python, so it is refused by name.
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
-    return math.isfinite(value) and 0 <= value <= 1
+    # A number that is not finite is not from 0 to 1 either.
+    return 0 <= value <= 1

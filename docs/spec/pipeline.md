@@ -15,7 +15,7 @@ The package is `text_moderation`.
 | `openai_moderation_classifier.py` | The classifier that calls OpenAI's Moderation API, and the function that builds its SDK client |
 | `sqlite_moderation_store.py` | The store in one SQLite file |
 | `utc_clock.py` | `utc_now`, the clock used when none is passed in |
-| `moderation_pipeline.py` | `ModerationPipeline`: submit and retry |
+| `moderation_pipeline.py` | `ModerationPipeline`: `submit` and `retry_held` |
 | `moderation_records.py` | `ModerationRecords`: the review queue, a review and a history |
 | `evaluate_thresholds.py` | The evaluation of a policy on the labelled set |
 | `command_line.py` | The command line, and the one place the parts are put together |
@@ -291,8 +291,10 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
 - `ClassifierNotSetUp`: in `submit`, the entry is hold with the basis
   `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
   exception is raised, which ends the run. Such entries never count as a retry.
-- A `ClassifierError` whose `reason` is not one of the failure codes is stored as
-  `unexpected_<its class name>`, so that a reason which quotes the text is not kept.
+- A classifier gives the codes `timeout`, `unreachable`, `http_<status>`,
+  `malformed_response`, `category_mismatch` and `invalid_score`. A `ClassifierError`
+  with any other `reason` is stored as `unexpected_<its class name>`, so that a reason
+  which quotes the text is not kept.
 - Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
   including the one about to be written. If the count is at most `policy.retries`, the
   item has a retry left and the entry is hold. Otherwise the entry is flag. Both have
@@ -307,7 +309,8 @@ failed retry is flag. With 0 retries the first failure is flag.
 scores the text with the active policy and normaliser, whatever policy the item was
 first submitted under, and appends one entry with `append_entry` and the item's
 `entry_count`. An append that is refused, because another run got there first, is left
-out of the result. A `limit` below 1 raises `ValueError`.
+out of the result. A `limit` below 1 raises `ValueError`. The text was accepted at
+submit, so a retry does not check again that it is not empty after normalising.
 
 ### Review
 
@@ -481,7 +484,8 @@ of two callers at the same moment uses two store objects on one temporary file.
 27. The evaluation's counts are right on a set built in the test. `load_saved_scores`
     refuses each case listed in `docs/spec/thresholds-and-evaluation.md`, and
     `score-labelled-set` sends the classifier the normalised text.
-28. The tests open no network connection: a fixture makes any connection fail.
+28. The tests open no network connection: a fixture makes any connection, and any
+    lookup of a host name, fail the test.
 
 ## Checked by hand against the real API
 

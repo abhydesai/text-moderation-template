@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tests.scripted_classifier import ScriptedClassifier, scores_of
+from tests.ticking_clock import TickingClock
 from text_moderation.moderation_pipeline import ModerationPipeline
 from text_moderation.moderation_types import (
     AuditEntry,
@@ -41,6 +42,26 @@ POLICY = Policy(
         "threat": CategoryThresholds(flag_at=None, block_at=None),
     },
 )
+
+
+class ErrorWithTwoArguments(ClassifierError):
+    """A classifier's own error, which cannot be built from a reason alone."""
+
+    def __init__(self, text: str, attempt: int) -> None:
+        super().__init__(f"attempt {attempt} failed on: {text}")
+
+
+class ClassifierThatReadsTheClock(ScriptedClassifier):
+    """Keeps the time of its one call in `scored_at`."""
+
+    def __init__(self, clock: TickingClock, *answers: Scores | Exception) -> None:
+        super().__init__(*answers)
+        self._clock = clock
+        self.scored_at: datetime | None = None
+
+    def score(self, text: str) -> Scores:
+        self.scored_at = self._clock()
+        return super().score(text)
 
 
 @pytest.fixture
@@ -154,6 +175,21 @@ def test_the_classifier_gets_the_normalised_text_and_the_store_the_text_as_writt
 
 
 @pytest.mark.parametrize(
+    "answer", [scores_of(), ClassifierError("timeout")], ids=["scores", "a failure"]
+)
+def test_an_item_is_received_before_it_is_scored_and_its_entry_is_timed_after(
+    store: SqliteModerationStore, answer: Scores | Exception
+) -> None:
+    clock = TickingClock(NOW)
+    classifier = ClassifierThatReadsTheClock(clock, answer)
+    entry = ModerationPipeline(classifier, POLICY, store, now=clock).submit(ITEM)
+    stored = store.find_item("item-1")
+    assert stored is not None
+    assert classifier.scored_at is not None
+    assert stored.received_at < classifier.scored_at < entry.at
+
+
+@pytest.mark.parametrize(
     "invalid",
     [
         replace(ITEM, item_id=""),
@@ -181,8 +217,17 @@ def test_an_invalid_item_is_refused_and_is_neither_stored_nor_scored(
         (ClassifierError("http_500"), "http_500"),
         (ValueError("could not score: some text"), "unexpected_ValueError"),
         (ClassifierError("could not score: some text"), "unexpected_ClassifierError"),
+        (ClassifierError("unexpected_text"), "unexpected_ClassifierError"),
+        (ErrorWithTwoArguments("some text", 3), "unexpected_ErrorWithTwoArguments"),
     ],
-    ids=["a timeout", "a status", "another exception", "a reason that is not a code"],
+    ids=[
+        "a timeout",
+        "a status",
+        "another exception",
+        "a reason that is not a code",
+        "a reason with the prefix of a code",
+        "a subclass with its own arguments",
+    ],
 )
 def test_a_classifier_failure_gives_hold_with_a_failure_code_and_no_message(
     store: SqliteModerationStore, raised: Exception, code: str
@@ -204,6 +249,7 @@ def test_a_classifier_failure_gives_hold_with_a_failure_code_and_no_message(
         (scores_of(insult=math.inf), "invalid_score"),
         (scores_of(insult=1.01), "invalid_score"),
         (scores_of(insult=-0.01), "invalid_score"),
+        (scores_of(insult=10**400), "invalid_score"),
         (scores_of(insult=True), "invalid_score"),
     ],
     ids=[
@@ -213,6 +259,7 @@ def test_a_classifier_failure_gives_hold_with_a_failure_code_and_no_message(
         "infinite",
         "above 1",
         "below 0",
+        "a whole number too large for a float",
         "a boolean",
     ],
 )
@@ -266,7 +313,7 @@ def test_a_policy_written_for_another_classifier_is_refused_when_the_pipeline_is
 
 def test_a_test_that_opens_a_network_connection_fails() -> None:
     refused = "the tests open no network connection"
-    with pytest.raises(Exception, match=refused), socket.socket() as connection:
-        connection.connect(("127.0.0.1", 9))
-    with pytest.raises(Exception, match=refused):
-        socket.create_connection(("127.0.0.1", 9), timeout=1)
+    with pytest.raises(pytest.fail.Exception, match=refused), socket.socket() as plain:
+        plain.connect(("127.0.0.1", 9))
+    with pytest.raises(pytest.fail.Exception, match=refused):
+        socket.create_connection(("a-host-name.invalid", 443), timeout=1)
