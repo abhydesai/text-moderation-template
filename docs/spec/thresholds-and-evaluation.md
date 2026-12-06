@@ -84,9 +84,9 @@ examples, so the set says nothing about their thresholds. The harmful examples a
 abusive text, because a threshold cannot be tried without it; they are kept to what
 those five categories need.
 
-`load_labelled_items` raises `ValueError` for: a line that is not a JSON object with
-the three keys; an `item_id` or a `text` that is not text; a `harmful_in` that is not a
-list of names; an id labelled twice.
+`load_labelled_items` raises `ValueError` for: a line that is not a JSON object or
+lacks one of the three keys; an `item_id` or a `text` that is not text; a `harmful_in`
+that is not a list of names; an id labelled twice. Other keys on a line are ignored.
 
 ### The saved scores
 
@@ -95,10 +95,16 @@ item's normalised text through the same classifier as `submit`, and writes the f
 when every item was scored. The scores are never written by hand.
 
 `load_saved_scores` raises `PolicyMismatch` when the classifier or the model asked for
-differs from the policy's, and `ValueError` for: a line that is not a JSON object with
-the five keys; an item of the labelled set with no scores; an item scored twice; an id
-that is not in the labelled set; scores whose categories are not exactly the policy's; a
-score that is not a finite number from 0 to 1.
+differs from the policy's, and `ValueError` for: a labelled item with a label that is
+not one of the policy's categories, named with the item in the message; a line that is
+not a JSON object or lacks one of the five keys; an item of the labelled set with no
+scores; an item scored twice; an id that is not in the labelled set; scores whose
+categories are not exactly the policy's; a score that is not a finite number from 0 to
+1. Other keys on a line are ignored.
+
+`evaluate_policy` raises `PolicyMismatch` when the classifier or the model of the
+`SavedScores` differs from the policy's, so scores loaded for one policy are not counted
+under another policy's model.
 
 ```python
 @dataclass(frozen=True)
@@ -142,7 +148,7 @@ def count_errors(
 ) -> ErrorCounts
 def evaluate_policy(
     labelled: Sequence[LabelledItem], saved: SavedScores, policy: Policy
-) -> PolicyReport
+) -> PolicyReport                            # raises PolicyMismatch
 ```
 
 `evaluate` prints the `PolicyReport` as JSON. `evaluate --category <name> --thresholds

@@ -1,5 +1,6 @@
 """Rule 27: the evaluation's counts, and what the two loaders refuse."""
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -92,6 +93,14 @@ def test_the_report_counts_each_threshold_the_policy_sets_and_its_verdicts() -> 
     )
 
 
+def test_scores_of_another_classifier_or_model_than_the_policys_are_not_evaluated() -> (
+    None
+):
+    for another in ({"classifier": "another"}, {"model": "scripted-2"}):
+        with pytest.raises(PolicyMismatch):
+            evaluate_policy(LABELLED, SAVED, dataclasses.replace(POLICY, **another))
+
+
 def saved_lines() -> dict[str, dict[str, object]]:
     """The saved scores of `ITEMS` as the lines of a file, by item id."""
     return {
@@ -141,7 +150,7 @@ REFUSED_SCORES = {
 @pytest.mark.parametrize(
     ("changed", "error"), list(REFUSED_SCORES.values()), ids=list(REFUSED_SCORES.keys())
 )
-def test_saved_scores_are_refused_for(
+def test_saved_scores_are_refused_with_a_line_that_has(
     tmp_path: Path, changed: dict[str, object], error: type[Exception]
 ) -> None:
     lines = saved_lines()
@@ -155,6 +164,39 @@ def test_saved_scores_are_refused_when_a_labelled_item_has_none(tmp_path: Path) 
     del lines["spam-flagged"]
     with pytest.raises(ValueError, match="`spam-flagged` has no scores"):
         load_saved_scores(write_lines(tmp_path, list(lines.values())), LABELLED, POLICY)
+
+
+def test_saved_scores_are_refused_for_a_label_the_policy_has_no_category_for(
+    tmp_path: Path,
+) -> None:
+    path = write_lines(tmp_path, list(saved_lines().values()))
+    mislabelled = LabelledItem("spam-flagged", "some text", frozenset({"spam", "hate"}))
+    labelled = [*LABELLED[:6], mislabelled, LABELLED[7]]
+    with pytest.raises(ValueError, match="`spam-flagged` has the label `hate`"):
+        load_saved_scores(path, labelled, POLICY)
+
+
+MALFORMED_SCORE_LINES: dict[str, object] = {
+    "a line that is not an object": ["harmless-allowed"],
+    "a line with a key missing": {
+        key: value
+        for key, value in saved_lines()["harmless-allowed"].items()
+        if key != "model_reported"
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "line", list(MALFORMED_SCORE_LINES.values()), ids=list(MALFORMED_SCORE_LINES.keys())
+)
+def test_saved_scores_are_refused_for(tmp_path: Path, line: object) -> None:
+    lines = saved_lines()
+    del lines["harmless-allowed"]
+    path = write_lines(tmp_path, list(lines.values()))
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(line) + "\n")
+    with pytest.raises(ValueError, match="line 8: not an object with the keys"):
+        load_saved_scores(path, LABELLED, POLICY)
 
 
 def test_labelled_items_load_with_their_categories_as_a_set(tmp_path: Path) -> None:
