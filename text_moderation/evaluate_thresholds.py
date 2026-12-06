@@ -84,8 +84,15 @@ def load_saved_scores(
     """Read the labelled set's saved scores, checked against the set and the policy.
 
     Raises `PolicyMismatch` for scores of another classifier or model, and
-    `ValueError` for a file that does not score each labelled item once.
+    `ValueError` for a label the policy has no category for or a file that does not
+    score each labelled item once.
     """
+    for item in labelled:
+        for label in sorted(item.harmful_in - policy.thresholds.keys()):
+            raise ValueError(
+                f"the item `{item.item_id}` has the label `{label}`, "
+                "which is not a category of the policy"
+            )
     labelled_ids = {item.item_id for item in labelled}
     by_item: dict[str, Mapping[str, float]] = {}
     for where, line in _json_objects(path, _SAVED_SCORES_KEYS):
@@ -129,7 +136,15 @@ def count_errors(
 def evaluate_policy(
     labelled: Sequence[LabelledItem], saved: SavedScores, policy: Policy
 ) -> PolicyReport:
-    """Count the errors of each threshold the policy sets, and its verdicts."""
+    """Count the errors of each threshold the policy sets, and its verdicts.
+
+    Raises `PolicyMismatch` for scores of another classifier or model than the policy's.
+    """
+    if (saved.classifier, saved.model_asked) != (policy.classifier, policy.model):
+        raise PolicyMismatch(
+            f"the scores are of `{saved.classifier}` and `{saved.model_asked}`, "
+            f"and the policy's are `{policy.classifier}` and `{policy.model}`"
+        )
     per_threshold: list[ErrorCounts] = []
     for category, thresholds in sorted(policy.thresholds.items()):
         if thresholds.flag_at is not None:

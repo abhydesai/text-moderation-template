@@ -55,11 +55,11 @@ Update this section in the change that builds a part.
 - The records: the review queue, a reviewer's verdict and an item's history.
 - The OpenAI classifier, tested with the SDK answered from a script. It has not been
   run against the real API yet.
-
-- The command line, with `submit`, `retry-held`, `queue`, `review` and `history`. The
-  commands `evaluate` and `score-labelled-set` are not built yet.
-- The evaluation's functions: the two loaders and the counts of a policy's errors on a
-  labelled set. The labelled set itself is not built yet.
+- The command line, with `submit`, `retry-held`, `queue`, `review`, `history`,
+  `evaluate` and `score-labelled-set`.
+- The evaluation: the counts of a policy's errors on a labelled set, and the labelled
+  set of 100 made-up items. The set's saved scores are not there yet: the owner makes
+  them with `score-labelled-set` and a real key, and `evaluate` is refused until then.
 
 ## How it works
 

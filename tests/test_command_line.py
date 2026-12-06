@@ -233,3 +233,101 @@ def test_with_no_classifier_passed_and_no_key_the_openai_classifier_holds_the_it
     assert (held["verdict"], held["basis"]) == ("hold", "classifier_not_set_up")
     assert held["classifier"] == "openai-moderation"
     assert held["failure"] == "missing_key"
+
+
+LABELLED_LINES = (
+    {"item_id": "insulting", "text": "  an\u200b   insult\n", "harmful_in": ["insult"]},
+    {"item_id": "greeting", "text": "a  greeting", "harmful_in": []},
+)
+
+
+class EvaluationFiles:
+    """A labelled set of two items in a folder, and where its scores are saved."""
+
+    def __init__(self, folder: Path) -> None:
+        self.labelled = folder / "labelled.jsonl"
+        self.scores = folder / "scores.jsonl"
+        lines = "".join(json.dumps(line) + "\n" for line in LABELLED_LINES)
+        self.labelled.write_text(lines, encoding="utf-8")
+        self.arguments = ("--labelled", str(self.labelled), "--scores", str(self.scores))
+
+    def saved(self) -> list[str]:
+        """The names of the files in the folder other than the labelled set."""
+        folder = self.labelled.parent
+        return sorted(path.name for path in folder.glob("scores*"))
+
+
+def test_the_labelled_set_is_scored_as_normalised_text_and_then_evaluated_with_no_key(
+    tmp_path: Path,
+) -> None:
+    files = EvaluationFiles(tmp_path)
+    command_line = CommandLine(tmp_path)
+    classifier = ScriptedClassifier(scores_of(insult=0.7), scores_of(spam=0.1))
+    command_line.classifier = classifier
+    code, printed = command_line("score-labelled-set", *files.arguments)
+    assert (code, printed) == (0, {"scored": 2, "saved_to": str(files.scores)})
+    assert classifier.texts == ["an insult", "a greeting"]
+    assert files.saved() == ["scores.jsonl"]
+
+    del command_line.environ["MODERATION_DATABASE"]
+    command_line.classifier = None
+    code, report = command_line("evaluate", *files.arguments)
+    assert code == 0
+    assert isinstance(report, dict)
+    assert report["verdicts"] == {"allow": 1, "flag": 1, "block": 0}
+    assert report["per_threshold"][0] == {
+        "category": "insult",
+        "kind": "flag",
+        "threshold": 0.5,
+        "harmful": 1,
+        "harmful_below": 0,
+        "harmless": 1,
+        "harmless_at_or_above": 0,
+    }
+    candidates = ("--category", "insult", "--thresholds", "0.5,0.8")
+    code, counts = command_line("evaluate", *files.arguments, *candidates)
+    assert code == 0
+    assert isinstance(counts, list)
+    assert [(one["kind"], one["threshold"], one["harmful_below"]) for one in counts] == [
+        ("candidate", 0.5, 0),
+        ("candidate", 0.8, 1),
+    ]
+
+
+UNSAVED = {
+    "the classifier fails on an item": TIMEOUT,
+    "an item's scores lack a category of the policy": Scores({"insult": 0.1}, "a-model"),
+}
+
+
+@pytest.mark.parametrize("second_answer", list(UNSAVED.values()), ids=list(UNSAVED))
+def test_no_scores_are_saved_when(
+    tmp_path: Path, second_answer: Scores | Exception
+) -> None:
+    files = EvaluationFiles(tmp_path)
+    command_line = CommandLine(tmp_path, scores_of(insult=0.7), second_answer)
+    code, printed = command_line("score-labelled-set", *files.arguments)
+    assert code == 1
+    assert isinstance(printed, dict)
+    assert printed["error"] == "InvalidEvaluation"
+    assert "a greeting" not in printed["message"]
+    assert files.saved() == []
+
+
+NOT_EVALUATED = {
+    "the scores are not saved yet": (),
+    "the policy lacks the category": ("--category", "hate", "--thresholds", "0.5"),
+    "a category comes with no thresholds": ("--category", "insult"),
+}
+
+
+@pytest.mark.parametrize("more", list(NOT_EVALUATED.values()), ids=list(NOT_EVALUATED))
+def test_evaluate_is_refused_when(tmp_path: Path, more: tuple[str, ...]) -> None:
+    files = EvaluationFiles(tmp_path)
+    command_line = CommandLine(tmp_path, scores_of(), scores_of())
+    if more:
+        command_line("score-labelled-set", *files.arguments)
+    code, printed = command_line("evaluate", *files.arguments, *more)
+    assert code == 1
+    assert isinstance(printed, dict)
+    assert printed["error"] == "InvalidEvaluation"

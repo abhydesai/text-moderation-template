@@ -63,7 +63,7 @@ Stage 4
 
 Stage 5
 
-- [ ] 10. `evaluate_thresholds.py`, the labelled set and the `score-labelled-set`
+- [x] 10. `evaluate_thresholds.py`, the labelled set and the `score-labelled-set`
       command. Proof: rule 27.
 - [ ] 10a. By the owner, with a real key: run `score-labelled-set` and commit the saved
       scores. Proof: `evaluate` prints a report from the committed files with no key
@@ -81,8 +81,8 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 9 are done. Step 8a is waiting on the owner, with a real key. Of step 10,
-`evaluate_thresholds.py` and its tests are done. Left of it, for a new branch: the
-labelled set `evaluation/labelled_items.jsonl` and the commands `evaluate` and
-`score-labelled-set`, which `command_line.py` does not have yet. Step 10a follows it
-and is the owner's.
+Steps 1 to 10 are done. Steps 8a and 10a are waiting on the owner, with a real key.
+For 10a, run `score-labelled-set` with `MODERATION_POLICY` set to
+`policy.example.toml`, commit `evaluation/saved_scores.jsonl`, and check that
+`evaluate` prints a report with no key set. Until then `evaluate` is refused, because
+that file is missing. Start at step 11, the README, on a new branch.

@@ -5,21 +5,30 @@ import dataclasses
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from text_moderation.evaluate_thresholds import (
+    LabelledItem,
+    count_errors,
+    evaluate_policy,
+    load_labelled_items,
+    load_saved_scores,
+)
 from text_moderation.moderation_pipeline import ModerationPipeline
 from text_moderation.moderation_records import ModerationRecords
 from text_moderation.moderation_types import (
     AuditEntry,
     Classifier,
+    ClassifierError,
     ClassifierNotSetUp,
     ConflictingItem,
     InvalidItem,
     InvalidPolicy,
     InvalidReview,
+    Policy,
     PolicyMismatch,
     ReviewItem,
     ReviewNotPending,
@@ -27,6 +36,7 @@ from text_moderation.moderation_types import (
     TextItem,
     Verdict,
 )
+from text_moderation.normalise_text import normalise_text
 from text_moderation.openai_moderation_classifier import (
     OpenAIModerationClassifier,
     build_openai_client,
@@ -34,15 +44,24 @@ from text_moderation.openai_moderation_classifier import (
 from text_moderation.sqlite_moderation_store import SqliteModerationStore
 from text_moderation.threshold_policy import load_policy
 
+_EVALUATION_COMMANDS = ("evaluate", "score-labelled-set")
+_LABELLED_ITEMS = Path("evaluation/labelled_items.jsonl")
+_SAVED_SCORES = Path("evaluation/saved_scores.jsonl")
+
 
 class MissingSetting(Exception):
     """The environment lacks a variable the command needs."""
+
+
+class InvalidEvaluation(Exception):
+    """An evaluation file or argument cannot be used, or an item was not scored."""
 
 
 # What a command can refuse. Each is printed as an error, and the command returns 1.
 _REFUSALS = (
     ClassifierNotSetUp,
     ConflictingItem,
+    InvalidEvaluation,
     InvalidItem,
     InvalidPolicy,
     InvalidReview,
@@ -66,15 +85,14 @@ def run(
     """
     arguments = _parser().parse_args(argv)
     try:
-        store = SqliteModerationStore(_setting(environ, "MODERATION_DATABASE"))
-        try:
-            result = _result_of(arguments, environ, stdin, store, classifier)
-        finally:
-            store.close()
+        if arguments.command in _EVALUATION_COMMANDS:
+            printed = _evaluation_output(arguments, environ, classifier)
+        else:
+            printed = _stored_output(arguments, environ, stdin, classifier)
     except _REFUSALS as refusal:
         _print_json({"error": type(refusal).__name__, "message": str(refusal)}, stdout)
         return 1
-    _print_json(_as_objects(result), stdout)
+    _print_json(printed, stdout)
     return 0
 
 
@@ -101,7 +119,18 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("--note")
     history = commands.add_parser("history", help="print an item's audit entries")
     history.add_argument("id")
+    evaluate = commands.add_parser("evaluate", help="count a policy's errors")
+    evaluate.add_argument("--category")
+    evaluate.add_argument("--thresholds", type=_numbers)
+    score = commands.add_parser("score-labelled-set", help="save the set's scores")
+    for command in (evaluate, score):
+        command.add_argument("--labelled", type=Path, default=_LABELLED_ITEMS)
+        command.add_argument("--scores", type=Path, default=_SAVED_SCORES)
     return parser
+
+
+def _numbers(text: str) -> list[float]:
+    return [float(part) for part in text.split(",")]
 
 
 def _at_least_one(text: str) -> int:
@@ -109,6 +138,22 @@ def _at_least_one(text: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError("is below 1")
     return number
+
+
+def _stored_output(
+    arguments: argparse.Namespace,
+    environ: Mapping[str, str],
+    stdin: TextIO,
+    classifier: Classifier | None,
+) -> object:
+    store = SqliteModerationStore(_setting(environ, "MODERATION_DATABASE"))
+    try:
+        result = _result_of(arguments, environ, stdin, store, classifier)
+    finally:
+        store.close()
+    if isinstance(result, list):
+        return [dataclasses.asdict(one) for one in result]
+    return dataclasses.asdict(result)
 
 
 def _result_of(
@@ -141,12 +186,90 @@ def _pipeline(
     classifier: Classifier | None,
 ) -> ModerationPipeline:
     policy = load_policy(Path(_setting(environ, "MODERATION_POLICY")))
-    if classifier is None:
-        key = environ.get("OPENAI_API_KEY", "")
-        classifier = OpenAIModerationClassifier(
-            policy.model, lambda: build_openai_client(key)
-        )
+    classifier = classifier or _openai_classifier(policy, environ)
     return ModerationPipeline(classifier, policy, store)
+
+
+def _openai_classifier(policy: Policy, environ: Mapping[str, str]) -> Classifier:
+    key = environ.get("OPENAI_API_KEY", "")
+    return OpenAIModerationClassifier(policy.model, lambda: build_openai_client(key))
+
+
+def _evaluation_output(
+    arguments: argparse.Namespace,
+    environ: Mapping[str, str],
+    classifier: Classifier | None,
+) -> object:
+    """What `evaluate` or `score-labelled-set` prints. Neither opens the database."""
+    policy = load_policy(Path(_setting(environ, "MODERATION_POLICY")))
+    labelled = _with_evaluation_files(lambda: load_labelled_items(arguments.labelled))
+    if arguments.command == "score-labelled-set":
+        classifier = classifier or _openai_classifier(policy, environ)
+        lines = [_scored_line(item, classifier) for item in labelled]
+        _with_evaluation_files(
+            lambda: _save_scores(lines, arguments.scores, labelled, policy)
+        )
+        return {"scored": len(lines), "saved_to": str(arguments.scores)}
+    category, thresholds = arguments.category, arguments.thresholds
+    if (category is None) != (thresholds is None):
+        raise InvalidEvaluation("`--category` and `--thresholds` go together")
+    if category is not None and category not in policy.thresholds:
+        raise InvalidEvaluation(f"the policy has no category `{category}`")
+    saved = _with_evaluation_files(
+        lambda: load_saved_scores(arguments.scores, labelled, policy)
+    )
+    if category is None:
+        return dataclasses.asdict(evaluate_policy(labelled, saved, policy))
+    return [
+        dataclasses.asdict(count_errors(labelled, saved, category, one, "candidate"))
+        for one in thresholds
+    ]
+
+
+def _with_evaluation_files[Result](step: Callable[[], Result]) -> Result:
+    """Run a step that reads or writes an evaluation file. Its failure is a refusal."""
+    try:
+        return step()
+    except (OSError, ValueError) as error:
+        raise InvalidEvaluation(str(error)) from error
+
+
+def _scored_line(item: LabelledItem, classifier: Classifier) -> dict[str, object]:
+    """One line of the saved scores: the scores of the item's normalised text."""
+    try:
+        scores = classifier.score(normalise_text(item.text))
+    except ClassifierError as error:
+        failed = type(error).__name__
+    else:
+        return {
+            "item_id": item.item_id,
+            "classifier": classifier.name,
+            "model_asked": classifier.model,
+            "model_reported": scores.model_reported,
+            "scores": dict(scores.by_category),
+        }
+    # Raised outside the handler and without the classifier's reason, which may quote
+    # the key. An error of another class from a classifier is left out on purpose:
+    # it ends the command with a traceback.
+    raise InvalidEvaluation(f"`{item.item_id}` was not scored: {failed}")
+
+
+def _save_scores(
+    lines: Sequence[Mapping[str, object]],
+    path: Path,
+    labelled: Sequence[LabelledItem],
+    policy: Policy,
+) -> None:
+    """Write the scores, unless `load_saved_scores` would refuse them."""
+    unchecked = path.with_name(path.name + ".unchecked")
+    unchecked.write_text(
+        "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8"
+    )
+    try:
+        load_saved_scores(unchecked, labelled, policy)
+        unchecked.replace(path)
+    finally:
+        unchecked.unlink(missing_ok=True)
 
 
 def _setting(environ: Mapping[str, str], name: str) -> str:
@@ -154,14 +277,6 @@ def _setting(environ: Mapping[str, str], name: str) -> str:
     if not value:
         raise MissingSetting(f"`{name}` is not set")
     return value
-
-
-def _as_objects(
-    result: AuditEntry | list[AuditEntry] | list[ReviewItem],
-) -> dict[str, object] | list[dict[str, object]]:
-    if isinstance(result, list):
-        return [dataclasses.asdict(one) for one in result]
-    return dataclasses.asdict(result)
 
 
 def _print_json(value: object, stdout: TextIO) -> None:
