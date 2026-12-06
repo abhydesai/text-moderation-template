@@ -48,7 +48,7 @@ Stage 3
       submission, and rules 20 and 23 for a submission.
 - [x] 6. `retry_held`. Proof: rules 13 to 16 (rule 14 without the review queue), and
       rules 20 and 23 for a retry.
-- [ ] 7. `ModerationRecords`. Proof: rules 17 and 18, the rest of rules 1, 5 and 14,
+- [x] 7. `ModerationRecords`. Proof: rules 17 and 18, the rest of rules 1, 5 and 14,
       and rules 20 and 23 for a review.
 
 Stage 4
@@ -81,7 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 6 are done. Start at step 7, `ModerationRecords`, on a new branch. It closes
-what steps 5 and 6 left of rules 1, 5 and 14: the review, the review item and the review
-queue. A test already loads `policy.example.toml` and checks its values; the comparison
+Steps 1 to 7 are done. Start at step 8, `openai_moderation_classifier.py`, on a new
+branch. It adds the OpenAI SDK as the first dependency. Step 8a follows it and is the
+owner's. A test already loads `policy.example.toml` and checks its values; the comparison
 with the classifier's thirteen categories, the rest of rule 26, waits for step 8.

@@ -317,14 +317,17 @@ submit, so a retry does not check again that it is not empty after normalising.
 `pending_reviews(limit)` takes the oldest `limit` items whose latest verdict is flag and
 builds a `ReviewItem` from each item and its latest entry, the flag. `flagged_at` is
 that entry's `at`, and the scores, the reasons, the classifier, the model, the policy
-version and the failure are that entry's. A `limit` below 1 raises `ValueError`.
+version and the failure are that entry's. A `limit` below 1 raises `ValueError`, and so
+does a flag entry that names no classifier or model, which no pipeline writes.
 
-`review` appends one entry with the basis `REVIEW`, with `append_entry` and the item's
-`entry_count`. An item that is unknown, or whose latest verdict is not flag, raises
-`ReviewNotPending`, and so does an append that is refused because another review got
-there first.
+`review` checks the verdict and the reviewer id before it reads the store. It then
+appends one entry with the basis `REVIEW`, with `append_entry` and the item's
+`entry_count`. The entry's `at` is the time after the item was found. An item that is
+unknown, or whose latest verdict is not flag, raises `ReviewNotPending`, and so does an
+append that is refused because another review got there first.
 
-`history` returns the item's entries in the store's order.
+`history` returns the item's entries in the store's order, and an empty list for an
+unknown item.
 
 ### The normaliser
 
