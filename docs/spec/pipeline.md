@@ -14,6 +14,7 @@ The package is `text_moderation`.
 | `threshold_policy.py` | `load_policy` and `decide` |
 | `openai_moderation_classifier.py` | The classifier that calls OpenAI's Moderation API, and the function that builds its SDK client |
 | `sqlite_moderation_store.py` | The store in one SQLite file |
+| `utc_clock.py` | `utc_now`, the clock used when none is passed in |
 | `moderation_pipeline.py` | `ModerationPipeline`: submit and retry |
 | `moderation_records.py` | `ModerationRecords`: the review queue, a review and a history |
 | `evaluate_thresholds.py` | The evaluation of a policy on the labelled set |
@@ -273,6 +274,8 @@ while the classifier is down.
    is touched.
 2. Inside `submit_once`, for a new id: the text is normalised, and text that is empty
    after normalising raises `InvalidItem`. The classifier scores the normalised text.
+   `received_at` is the time before the store is called, and the entry's `at` is the
+   time after the classifier answered.
 3. Valid scores go to `decide`, and the entry has the basis `SCORES`.
 4. A failure gives the entry described under "A classifier failure".
 
@@ -288,6 +291,8 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
 - `ClassifierNotSetUp`: in `submit`, the entry is hold with the basis
   `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
   exception is raised, which ends the run. Such entries never count as a retry.
+- A `ClassifierError` whose `reason` is not one of the failure codes is stored as
+  `unexpected_<its class name>`, so that a reason which quotes the text is not kept.
 - Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
   including the one about to be written. If the count is at most `policy.retries`, the
   item has a retry left and the entry is hold. Otherwise the entry is flag. Both have

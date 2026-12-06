@@ -42,7 +42,7 @@ Stage 2
 
 Stage 3
 
-- [ ] 5. `ModerationPipeline.submit`, with the scripted classifier and the fixture
+- [x] 5. `ModerationPipeline.submit`, with the scripted classifier and the fixture
       that refuses a network connection. Proof: rules 1 (without the review), 3, 5
       (without the review item), 6, 9, 10, 12 and 28, what rules 14 and 15 say of a
       submission, and rules 20 and 23 for a submission.
@@ -81,7 +81,9 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 4 are done. Start at step 5, on a new branch. `utc_now` has no module yet;
-the spec lists it under "Functions" and step 5 is the first to need it. A test already
-loads `policy.example.toml` and checks its values; the comparison with the classifier's
+Steps 1 to 5 are done. Start at step 6, `retry_held`, on a new branch. `_evaluate` in
+`moderation_pipeline.py` treats every failure as the item's first; a retry has to count
+the item's earlier entries with the basis `CLASSIFIER_FAILURE`, and has to raise
+`ClassifierNotSetUp` where `submit` writes a hold. A test already loads
+`policy.example.toml` and checks its values; the comparison with the classifier's
 thirteen categories, the rest of rule 26, waits for step 8.

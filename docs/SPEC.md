@@ -51,8 +51,10 @@ Update this section in the change that builds a part.
 - The policy: `load_policy`, `decide` and the example policy file.
 - The SQLite store, and the tests of the store's contract, which another store can be
   run against.
+- The pipeline's `submit`, tested with a scripted classifier. `retry_held` is not built.
 
-Nothing can be run yet: there is no classifier, pipeline or command line.
+Nothing can be run yet: there is no classifier that calls a service and no command
+line.
 
 ## How it works
 
