@@ -181,7 +181,11 @@ class ModerationStore(Protocol):
         received_at: datetime,
         evaluate: Callable[[], AuditEntry],
     ) -> StoredItem:
-        """Store a new item with the entry `evaluate` gives, or return the known one."""
+        """Store a new item with the entry `evaluate` gives, or return the known one.
+
+        `evaluate` runs only for a new id. A known id is returned only when its text,
+        author and context are the same; otherwise `ConflictingItem` is raised.
+        """
         ...
 
     def find_item(self, item_id: str) -> StoredItem | None:

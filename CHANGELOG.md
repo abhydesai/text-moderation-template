@@ -7,3 +7,7 @@ A version is named by its date and is a git tag of the same name. A second versi
 the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
+
+- The data types, the classifier and store interfaces, and the errors, in
+  `text_moderation/moderation_types.py`.
+- The normaliser, `normalise_text`.
