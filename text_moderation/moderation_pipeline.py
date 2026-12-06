@@ -1,6 +1,5 @@
 """`ModerationPipeline`: takes a submitted item to its first verdict."""
 
-import math
 import re
 from collections.abc import Callable
 from datetime import datetime
@@ -23,9 +22,9 @@ from text_moderation.normalise_text import normalise_text
 from text_moderation.threshold_policy import decide
 from text_moderation.utc_clock import utc_now
 
-_FAILURE_CODE = re.compile(
-    r"timeout|unreachable|http_\d{3}|malformed_response|category_mismatch"
-    r"|invalid_score|unexpected_[A-Za-z_][A-Za-z0-9_]*"
+# The codes a classifier may give. Every `unexpected_` code is built here.
+_CLASSIFIER_CODE = re.compile(
+    r"timeout|unreachable|http_\d{3}|malformed_response|category_mismatch|invalid_score"
 )
 
 
@@ -92,14 +91,11 @@ class ModerationPipeline:
         """Score the text, or raise a `ClassifierError` whose reason is a failure code."""
         try:
             scores = self._classifier.score(text)
-        except ClassifierError as error:
-            if _FAILURE_CODE.fullmatch(error.reason):
-                raise
-            # A reason that is not a failure code may quote the text, so it is dropped.
-            raise type(error)(f"unexpected_{type(error).__name__}") from None
+        except ClassifierNotSetUp as error:
+            raise ClassifierNotSetUp(_failure_code(error)) from error
         # Any exception from `score` is a failure, whatever its class.
         except Exception as error:
-            raise ClassifierError(f"unexpected_{type(error).__name__}") from error
+            raise ClassifierError(_failure_code(error)) from error
         if scores.by_category.keys() != self._policy.thresholds.keys():
             raise ClassifierError("category_mismatch")
         if not all(_is_a_score(score) for score in scores.by_category.values()):
@@ -145,8 +141,24 @@ def _refuse_a_policy_for_another_classifier(
         )
 
 
+def _failure_code(error: Exception) -> str:
+    """The code a classifier gave, or one built from the exception's class.
+
+    A reason that is not a failure code may quote the text, so it is not kept.
+    """
+    reason = getattr(error, "reason", None)
+    if (
+        isinstance(error, ClassifierError)
+        and isinstance(reason, str)
+        and _CLASSIFIER_CODE.fullmatch(reason)
+    ):
+        return reason
+    return f"unexpected_{type(error).__name__}"
+
+
 def _is_a_score(value: object) -> bool:
     # A boolean is an `int` in Python, so it is refused by name.
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
-    return math.isfinite(value) and 0 <= value <= 1
+    # A number that is not finite is not from 0 to 1 either.
+    return 0 <= value <= 1

@@ -83,14 +83,16 @@ def test_an_audit_entry_refuses(
     assert store.find_item("item-1") == stored
 
 
+# After `RAISE(ROLLBACK)` SQLite has ended the transaction itself.
+@pytest.mark.parametrize("action", ["ABORT", "ROLLBACK"])
 def test_a_failure_between_the_entrys_insert_and_the_items_update_leaves_neither(
-    store: SqliteModerationStore, database_path: str
+    store: SqliteModerationStore, database_path: str, action: str
 ) -> None:
     stored = submit(store, ITEM, Verdict.FLAG)
     connection = sqlite3.connect(database_path)
     connection.execute(
         "CREATE TRIGGER fail_the_update BEFORE UPDATE ON items "
-        "BEGIN SELECT RAISE(ABORT, 'the update failed'); END"
+        f"BEGIN SELECT RAISE({action}, 'the update failed'); END"
     )
     connection.commit()
     connection.close()

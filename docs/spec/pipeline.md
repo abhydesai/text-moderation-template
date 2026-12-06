@@ -291,8 +291,10 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
 - `ClassifierNotSetUp`: in `submit`, the entry is hold with the basis
   `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
   exception is raised, which ends the run. Such entries never count as a retry.
-- A `ClassifierError` whose `reason` is not one of the failure codes is stored as
-  `unexpected_<its class name>`, so that a reason which quotes the text is not kept.
+- A classifier gives the codes `timeout`, `unreachable`, `http_<status>`,
+  `malformed_response`, `category_mismatch` and `invalid_score`. A `ClassifierError`
+  with any other `reason` is stored as `unexpected_<its class name>`, so that a reason
+  which quotes the text is not kept.
 - Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
   including the one about to be written. If the count is at most `policy.retries`, the
   item has a retry left and the entry is hold. Otherwise the entry is flag. Both have
@@ -481,7 +483,8 @@ of two callers at the same moment uses two store objects on one temporary file.
 27. The evaluation's counts are right on a set built in the test. `load_saved_scores`
     refuses each case listed in `docs/spec/thresholds-and-evaluation.md`, and
     `score-labelled-set` sends the classifier the normalised text.
-28. The tests open no network connection: a fixture makes any connection fail.
+28. The tests open no network connection: a fixture makes any connection, and any
+    lookup of a host name, fail the test.
 
 ## Checked by hand against the real API
 
