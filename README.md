@@ -153,7 +153,7 @@ take by hand:
 | `evaluation/labelled_items.jsonl`, `evaluation/saved_scores.jsonl` | The labelled set, and the scores the example policy's model gave it |
 | `package.json`, `pyproject.toml`, `lefthook.yml`, `.gitleaks.toml`, `.gitleaks.working-folder.toml` | The checks and the pre-commit hook |
 | `.github/workflows/ci.yaml` | The `check` job, which runs `npm run check` on every push |
-| `.github/workflows/review-pull-requests.yaml`, `.ai-code-review.toml` | The review of each pull request by `ai-code-review`, and its settings |
+| `.ai-code-review.toml` | The settings of the review run by hand, as `docs/agents/REVIEW.md` describes |
 | `.claude/settings.json` | The hooks for Claude Code: the checks at the end of a turn, and no edits to `.env` |
 | `.env.example` | The names of what the command line reads from the environment |
 | `CHANGELOG.md` | What changed in each version |
