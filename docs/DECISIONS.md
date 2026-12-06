@@ -141,3 +141,9 @@ built.
 - Why: erasing an item's text must not need a change to a log that is only added to.
 - Rejected or not built: a copy of the text in each entry. A reviewer's note is stored
   as written, so it is the one field a person can put text into.
+
+### 2026-12-05: a pull request stays under 700 changed lines
+
+- Why: a reviewer given too much to read at once can make mistakes.
+- Rejected or not built: one pull request per stage of the build whatever its size.
+  Stage 2 alone would have passed the limit.

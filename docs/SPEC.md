@@ -44,7 +44,12 @@ built choice that someone starting from the template is likely to replace.
 
 ## What is built
 
-Nothing is built yet. Update this section in the change that builds a part.
+Update this section in the change that builds a part.
+
+- The data types, the two interfaces and the errors.
+- The normaliser.
+
+Nothing can be run yet: there is no policy, store, classifier, pipeline or command line.
 
 ## How it works
 

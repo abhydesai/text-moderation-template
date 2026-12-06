@@ -15,8 +15,8 @@ in `docs/spec/pipeline.md`.
 
 ## Plan
 
-Each step ends with `npm run check` passing. Each stage is one pull request, with a
-review before its merge.
+Each step ends with `npm run check` passing. A pull request holds one step or more and
+stays under 700 changed lines, with a review before its merge.
 
 Three parts need a real key and are the owner's, marked "By the owner" below. A coding
 agent builds and tests everything else, writes in "Notes for the next session" that the
@@ -34,7 +34,7 @@ Stage 1
 
 Stage 2
 
-- [ ] 2. `moderation_types.py` and `normalise_text.py`. Proof: rule 4.
+- [x] 2. `moderation_types.py` and `normalise_text.py`. Proof: rule 4.
 - [ ] 3. `threshold_policy.py` and `policy.example.toml`. Proof: rules 7, 8 and 11.
 - [ ] 4. `sqlite_moderation_store.py` and the contract tests. Proof: rules 2, 21 and
       22, the order of `list_by_verdict` and of `entries_for`, with `evaluate` given
@@ -81,7 +81,5 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Step 1 is done: the `check` job passed on GitHub and the start instructions are
-deleted. Start at step 2, which replaces the placeholder test
-`tests/test_package_imports.py` and the `PACKAGE_NAME` line in
-`text_moderation/__init__.py`.
+Steps 1 and 2 are done. Start at step 3, on a new branch. `utc_now` has no module yet;
+the spec lists it under "Functions" and step 5 is the first to need it.
