@@ -82,6 +82,5 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 ## Notes for the next session
 
 Steps 1 to 8 are done. Step 8a is waiting on the owner, with a real key. Start at
-step 9, `command_line.py`, on a new branch. `build_openai_client` with an empty key
-raises the SDK's own error, so the command line checks that `OPENAI_API_KEY` is set
-before it builds the classifier for `submit` and `retry-held`.
+step 9, `command_line.py`, on a new branch. `build_openai_client` refuses an
+empty key with `ClassifierNotSetUp`.

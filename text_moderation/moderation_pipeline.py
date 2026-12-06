@@ -24,7 +24,8 @@ from text_moderation.utc_clock import utc_now
 
 # The codes a classifier may give. Every `unexpected_` code is built here.
 _CLASSIFIER_CODE = re.compile(
-    r"timeout|unreachable|http_\d{3}|malformed_response|category_mismatch|invalid_score"
+    r"timeout|unreachable|http_\d{3}|malformed_response|missing_key"
+    r"|category_mismatch|invalid_score"
 )
 
 
