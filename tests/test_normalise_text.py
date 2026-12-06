@@ -13,6 +13,10 @@ CASES = [
     pytest.param("ｈｅｌｌｏ", "hello", id="full-width letters"),
     pytest.param("ﬁne", "fine", id="a ligature"),
     pytest.param("a \t\r\n  b", "a b", id="a run of mixed whitespace"),
+    # NFKC run before the removal would leave the accent apart from its letter.
+    pytest.param(
+        "cafe\u200b\u0301", "caf\u00e9", id="an accent after a zero-width space"
+    ),
     pytest.param("a  b", "a b", id="a no-break space and an em space"),
     pytest.param("  padded\n", "padded", id="whitespace at the ends"),
     pytest.param(" \u200b\t\n", "", id="nothing but whitespace and invisibles"),

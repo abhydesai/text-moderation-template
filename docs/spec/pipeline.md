@@ -335,14 +335,17 @@ verdict only: for a block, the categories at or above their `block_at`.
 
 ### The policy file
 
-TOML. The top-level keys are `version`, `owner`, `classifier`, `model` and `retries`.
-Each category has a table `[thresholds."<category>"]` with an optional `flag_at` and an
-optional `block_at`. A table with neither means the category is ignored on purpose.
+TOML. The top-level keys are `version`, `owner`, `classifier`, `model`, `retries` and
+`thresholds`. Each category has a table `[thresholds."<category>"]` with an optional
+`flag_at` and an optional `block_at`. A table with neither means the category is ignored
+on purpose.
 
-`load_policy` raises `InvalidPolicy` for: a missing top-level key; a key or a table key
-it does not know; an empty `version` or `owner`; `retries` that is not a whole number of
-0 or more, or is a boolean; a threshold that is a boolean, not a number, not finite or
-outside 0 to 1; a `flag_at` above its `block_at`.
+`load_policy` raises `InvalidPolicy` for: a file that is not valid TOML; a missing
+top-level key; a key or a table key it does not know; a `version`, `owner`, `classifier`
+or `model` that is not text; an empty `version` or `owner`; `retries` that is not a
+whole number of 0 or more, or is a boolean; `thresholds` or a category that is not a
+table; a threshold that is a boolean, not a number, not finite or outside 0 to 1; a
+`flag_at` above its `block_at`.
 
 Whether the policy's categories are exactly the classifier's is checked when the
 pipeline is built, not when the file is loaded.

@@ -1,0 +1,59 @@
+# An example policy for the OpenAI classifier and its thirteen categories.
+#
+# These values are not calibrated. They make every verdict reachable in a
+# demonstration. Before real use, the policy owner sets each threshold from a labelled
+# sample of their own text, as docs/spec/thresholds-and-evaluation.md describes.
+
+version = "example-1"
+owner = "replace with the policy owner's name"
+classifier = "openai-moderation"
+model = "omni-moderation-2024-09-26"
+
+# How many times a text the classifier failed on is scored again before a reviewer
+# gets it without scores.
+retries = 2
+
+# A score at or above `flag_at` sends the text to a reviewer. A score at or above
+# `block_at` blocks it with no human look. A category with no `block_at` never blocks.
+
+[thresholds."harassment"]
+flag_at = 0.5
+
+[thresholds."harassment/threatening"]
+flag_at = 0.5
+block_at = 0.9
+
+[thresholds."hate"]
+flag_at = 0.5
+
+[thresholds."hate/threatening"]
+flag_at = 0.5
+block_at = 0.9
+
+[thresholds."illicit"]
+flag_at = 0.5
+
+[thresholds."illicit/violent"]
+flag_at = 0.5
+
+[thresholds."self-harm"]
+flag_at = 0.5
+
+[thresholds."self-harm/intent"]
+flag_at = 0.5
+
+[thresholds."self-harm/instructions"]
+flag_at = 0.5
+
+[thresholds."sexual"]
+flag_at = 0.5
+
+[thresholds."sexual/minors"]
+flag_at = 0.5
+block_at = 0.9
+
+[thresholds."violence"]
+flag_at = 0.5
+
+[thresholds."violence/graphic"]
+flag_at = 0.5

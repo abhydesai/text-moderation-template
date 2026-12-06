@@ -48,8 +48,9 @@ Update this section in the change that builds a part.
 
 - The data types, the two interfaces and the errors.
 - The normaliser.
+- The policy: `load_policy`, `decide` and the example policy file.
 
-Nothing can be run yet: there is no policy, store, classifier, pipeline or command line.
+Nothing can be run yet: there is no store, classifier, pipeline or command line.
 
 ## How it works
 
