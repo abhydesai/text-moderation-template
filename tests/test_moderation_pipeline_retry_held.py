@@ -105,13 +105,15 @@ def test_a_retry_that_succeeds_appends_one_entry_under_the_active_policy(
     pipeline = ModerationPipeline(ScriptedClassifier(TIMEOUT), POLICY, store)
     pipeline.submit(item(1, text="  some\u200b   text\n"))
     classifier = ScriptedClassifier(scores_of(insult=0.2, spam=0.3))
-    active = replace(POLICY, version="policy-2")
+    # Under `POLICY` these scores give flag. The active policy blocks spam at 0.3.
+    blocking_spam = {**POLICY.thresholds, "spam": CategoryThresholds(0.1, 0.3)}
+    active = replace(POLICY, version="policy-2", thresholds=blocking_spam)
     appended = retrying(store, classifier, active).retry_held(limit=10)
     assert appended == [
         AuditEntry(
             item_id="item-1",
             at=RETRIED_AT,
-            verdict=Verdict.FLAG,
+            verdict=Verdict.BLOCK,
             basis=Basis.SCORES,
             reasons=(Reason("spam", 0.3, 0.3),),
             scores={"insult": 0.2, "spam": 0.3, "threat": 0.0},

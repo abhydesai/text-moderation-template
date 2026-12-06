@@ -19,3 +19,5 @@ the same day adds a number, as in `2026-12-04.1`.
 - `ModerationPipeline`, with `submit` and `retry_held`, in
   `text_moderation/moderation_pipeline.py`, and `utc_now` in
   `text_moderation/utc_clock.py`.
+- `ModerationRecords`, with `pending_reviews`, `review` and `history`, in
+  `text_moderation/moderation_records.py`.

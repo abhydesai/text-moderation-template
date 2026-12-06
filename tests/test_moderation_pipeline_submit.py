@@ -317,3 +317,5 @@ def test_a_test_that_opens_a_network_connection_fails() -> None:
         plain.connect(("127.0.0.1", 9))
     with pytest.raises(pytest.fail.Exception, match=refused):
         socket.create_connection(("a-host-name.invalid", 443), timeout=1)
+    with pytest.raises(pytest.fail.Exception, match=refused):
+        socket.gethostbyname("a-host-name.invalid")
