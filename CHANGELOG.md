@@ -13,3 +13,6 @@ the same day adds a number, as in `2026-12-04.1`.
 - The normaliser, `normalise_text`.
 - The policy: `load_policy` and `decide` in `text_moderation/threshold_policy.py`, and
   the example policy `policy.example.toml`.
+- The store in one SQLite file, `text_moderation/sqlite_moderation_store.py`, and the
+  tests of the store's contract in `tests/moderation_store_contract.py`, which another
+  store can be run against.

@@ -36,7 +36,7 @@ Stage 2
 
 - [x] 2. `moderation_types.py` and `normalise_text.py`. Proof: rule 4.
 - [x] 3. `threshold_policy.py` and `policy.example.toml`. Proof: rules 7, 8 and 11.
-- [ ] 4. `sqlite_moderation_store.py` and the contract tests. Proof: rules 2, 21 and
+- [x] 4. `sqlite_moderation_store.py` and the contract tests. Proof: rules 2, 21 and
       22, the order of `list_by_verdict` and of `entries_for`, with `evaluate` given
       as a counting function.
 
@@ -81,7 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 3 are done. Start at step 4, on a new branch. `utc_now` has no module yet;
+Steps 1 to 4 are done. Start at step 5, on a new branch. `utc_now` has no module yet;
 the spec lists it under "Functions" and step 5 is the first to need it. A test already
 loads `policy.example.toml` and checks its values; the comparison with the classifier's
 thirteen categories, the rest of rule 26, waits for step 8.
