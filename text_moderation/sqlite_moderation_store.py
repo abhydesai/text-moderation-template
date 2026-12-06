@@ -52,6 +52,11 @@ CREATE TRIGGER IF NOT EXISTS audit_entries_refuse_update
 CREATE TRIGGER IF NOT EXISTS audit_entries_refuse_delete
     BEFORE DELETE ON audit_entries
     BEGIN SELECT RAISE(ABORT, 'an audit entry is not deleted'); END;
+-- `INSERT OR REPLACE` on a used sequence number fires neither trigger above.
+CREATE TRIGGER IF NOT EXISTS audit_entries_refuse_replace
+    BEFORE INSERT ON audit_entries
+    WHEN EXISTS (SELECT 1 FROM audit_entries WHERE sequence = NEW.sequence)
+    BEGIN SELECT RAISE(ABORT, 'an audit entry is not replaced'); END;
 """
 
 _ENTRY_COLUMNS = (
@@ -91,6 +96,7 @@ class SqliteModerationStore:
         evaluate: Callable[[], AuditEntry],
     ) -> StoredItem:
         """Store a new item with the entry `evaluate` gives, or return the known one."""
+        received_at_text = _time_to_text(received_at)
         with self._write_lock():
             known = self.find_item(item.item_id)
             if known is not None:
@@ -105,7 +111,7 @@ class SqliteModerationStore:
                     item.text,
                     item.author_id,
                     item.context_id,
-                    _time_to_text(received_at),
+                    received_at_text,
                     entry.verdict,
                 ),
             )
@@ -159,7 +165,9 @@ class SqliteModerationStore:
             yield
             self._begin_or_commit("COMMIT")
         except BaseException:
-            self._connection.execute("ROLLBACK")
+            # SQLite has already rolled back after some errors, such as a full disk.
+            if self._connection.in_transaction:
+                self._connection.execute("ROLLBACK")
             raise
 
     def _begin_or_commit(self, statement: str) -> None:

@@ -14,6 +14,7 @@ The package is `text_moderation`.
 | `threshold_policy.py` | `load_policy` and `decide` |
 | `openai_moderation_classifier.py` | The classifier that calls OpenAI's Moderation API, and the function that builds its SDK client |
 | `sqlite_moderation_store.py` | The store in one SQLite file |
+| `utc_clock.py` | `utc_now`, the clock used when none is passed in |
 | `moderation_pipeline.py` | `ModerationPipeline`: submit and retry |
 | `moderation_records.py` | `ModerationRecords`: the review queue, a review and a history |
 | `evaluate_thresholds.py` | The evaluation of a policy on the labelled set |
@@ -198,12 +199,13 @@ What a store must hold:
 The SQLite store:
 
 - Two tables: the items, each with its latest verdict and its entry count, and the
-  audit entries, with triggers that refuse an update or a delete.
+  audit entries, with triggers that refuse an update, a delete or a replacement.
 - One store object holds one connection. Two callers at the same moment use two store
   objects on the same file.
 - `submit_once` and `append_entry` start with `BEGIN IMMEDIATE`.
 - A time is stored as text in UTC, so that the order of the text is the order of the
-  times. A time with no timezone raises `ValueError`.
+  times. A time with no timezone raises `ValueError`, in `submit_once` before the
+  write lock is taken and `evaluate` is called.
 - `close` closes the connection. Only the thread that made a store object can use it or
   close it.
 - The classifier is called while the write lock is held, so one item is submitted at a
@@ -272,6 +274,8 @@ while the classifier is down.
    is touched.
 2. Inside `submit_once`, for a new id: the text is normalised, and text that is empty
    after normalising raises `InvalidItem`. The classifier scores the normalised text.
+   `received_at` is the time before the store is called, and the entry's `at` is the
+   time after the classifier answered.
 3. Valid scores go to `decide`, and the entry has the basis `SCORES`.
 4. A failure gives the entry described under "A classifier failure".
 
@@ -287,6 +291,8 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
 - `ClassifierNotSetUp`: in `submit`, the entry is hold with the basis
   `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
   exception is raised, which ends the run. Such entries never count as a retry.
+- A `ClassifierError` whose `reason` is not one of the failure codes is stored as
+  `unexpected_<its class name>`, so that a reason which quotes the text is not kept.
 - Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
   including the one about to be written. If the count is at most `policy.retries`, the
   item has a retry left and the entry is hold. Otherwise the entry is flag. Both have
@@ -454,7 +460,7 @@ of two callers at the same moment uses two store objects on one temporary file.
 20. Every first submission, every retry that is not refused, and every review appends
     exactly one entry. An item's current verdict is the last entry of its history, also
     when two entries have the same time.
-21. The SQLite store refuses an update or a delete of an audit entry.
+21. The SQLite store refuses an update, a delete or a replacement of an audit entry.
 22. `submit_once` on a known id and `append_entry` with the wrong count change nothing.
     A failure between the entry's insert and the update of the latest verdict leaves
     neither. A writer that waits past the limit gets `StoreBusy`. These run as contract
