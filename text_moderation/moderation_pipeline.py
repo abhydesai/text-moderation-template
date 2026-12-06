@@ -1,4 +1,4 @@
-"""`ModerationPipeline`: takes a submitted item to its first verdict."""
+"""`ModerationPipeline`: scores a submitted item, and scores held items again."""
 
 import re
 from collections.abc import Callable
@@ -29,7 +29,7 @@ _CLASSIFIER_CODE = re.compile(
 
 
 class ModerationPipeline:
-    """Normalises, scores and decides a submitted item, and stores the verdict."""
+    """Normalises, scores and decides an item, and stores each verdict as an entry."""
 
     def __init__(
         self,
@@ -54,25 +54,53 @@ class ModerationPipeline:
         stored = self._store.submit_once(item, self._now(), lambda: self._evaluate(item))
         return stored.latest
 
+    def retry_held(self, limit: int) -> list[AuditEntry]:
+        """Score the oldest `limit` held items again and return the entries appended.
+
+        A classifier that is not set up ends the run with `ClassifierNotSetUp`.
+        """
+        if limit < 1:
+            raise ValueError("`limit` is below 1")
+        appended = []
+        for held in self._store.list_by_verdict(Verdict.HOLD, limit):
+            entry = self._retry(held.item)
+            # Another run that got to the item first has changed its entry count.
+            if self._store.append_entry(entry, held.entry_count):
+                appended.append(entry)
+        return appended
+
     def _evaluate(self, item: TextItem) -> AuditEntry:
         normalised = self._normalise(item.text)
         if not normalised:
             raise InvalidItem("the text is empty after normalising")
         try:
-            scores = self._valid_scores(normalised)
+            return self._scored_entry(item.item_id, normalised)
         except ClassifierNotSetUp as error:
             return self._failure_entry(
                 item.item_id, Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, error.reason
             )
         except ClassifierError as error:
-            # This is the item's first failure, so it has a retry left if there is one.
-            verdict = Verdict.HOLD if self._policy.retries >= 1 else Verdict.FLAG
-            return self._failure_entry(
-                item.item_id, verdict, Basis.CLASSIFIER_FAILURE, error.reason
+            return self._failed_attempt_entry(item.item_id, 0, error.reason)
+
+    def _retry(self, item: TextItem) -> AuditEntry:
+        try:
+            return self._scored_entry(item.item_id, self._normalise(item.text))
+        except ClassifierNotSetUp:
+            raise
+        except ClassifierError as error:
+            earlier_failures = sum(
+                entry.basis is Basis.CLASSIFIER_FAILURE
+                for entry in self._store.entries_for(item.item_id)
             )
+            return self._failed_attempt_entry(
+                item.item_id, earlier_failures, error.reason
+            )
+
+    def _scored_entry(self, item_id: str, normalised: str) -> AuditEntry:
+        scores = self._valid_scores(normalised)
         verdict, reasons = decide(scores.by_category, self._policy)
         return AuditEntry(
-            item_id=item.item_id,
+            item_id=item_id,
             at=self._now(),
             verdict=verdict,
             basis=Basis.SCORES,
@@ -101,6 +129,14 @@ class ModerationPipeline:
         if not all(_is_a_score(score) for score in scores.by_category.values()):
             raise ClassifierError("invalid_score")
         return scores
+
+    def _failed_attempt_entry(
+        self, item_id: str, earlier_failures: int, failure: str
+    ) -> AuditEntry:
+        """Hold while the item has a retry left, counting this failure. Flag after."""
+        has_a_retry_left = earlier_failures + 1 <= self._policy.retries
+        verdict = Verdict.HOLD if has_a_retry_left else Verdict.FLAG
+        return self._failure_entry(item_id, verdict, Basis.CLASSIFIER_FAILURE, failure)
 
     def _failure_entry(
         self, item_id: str, verdict: Verdict, basis: Basis, failure: str

@@ -15,7 +15,7 @@ The package is `text_moderation`.
 | `openai_moderation_classifier.py` | The classifier that calls OpenAI's Moderation API, and the function that builds its SDK client |
 | `sqlite_moderation_store.py` | The store in one SQLite file |
 | `utc_clock.py` | `utc_now`, the clock used when none is passed in |
-| `moderation_pipeline.py` | `ModerationPipeline`: submit and retry |
+| `moderation_pipeline.py` | `ModerationPipeline`: `submit` and `retry_held` |
 | `moderation_records.py` | `ModerationRecords`: the review queue, a review and a history |
 | `evaluate_thresholds.py` | The evaluation of a policy on the labelled set |
 | `command_line.py` | The command line, and the one place the parts are put together |
@@ -309,7 +309,8 @@ failed retry is flag. With 0 retries the first failure is flag.
 scores the text with the active policy and normaliser, whatever policy the item was
 first submitted under, and appends one entry with `append_entry` and the item's
 `entry_count`. An append that is refused, because another run got there first, is left
-out of the result. A `limit` below 1 raises `ValueError`.
+out of the result. A `limit` below 1 raises `ValueError`. The text was accepted at
+submit, so a retry does not check again that it is not empty after normalising.
 
 ### Review
 

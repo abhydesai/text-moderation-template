@@ -1,0 +1,232 @@
+"""`retry_held`: rules 13 to 16, and rules 20 and 23 for a retry."""
+
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from tests.scripted_classifier import ScriptedClassifier, scores_of
+from tests.ticking_clock import TickingClock
+from text_moderation.moderation_pipeline import ModerationPipeline
+from text_moderation.moderation_types import (
+    AuditEntry,
+    Basis,
+    CategoryThresholds,
+    ClassifierError,
+    ClassifierNotSetUp,
+    Policy,
+    Reason,
+    Scores,
+    TextItem,
+    Verdict,
+)
+from text_moderation.sqlite_moderation_store import SqliteModerationStore
+
+START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+RETRIED_AT = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+TIMEOUT = ClassifierError("timeout")
+POLICY = Policy(
+    version="policy-1",
+    owner="an owner",
+    classifier="scripted",
+    model="scripted-1",
+    retries=2,
+    thresholds={
+        "insult": CategoryThresholds(flag_at=0.5, block_at=0.9),
+        "spam": CategoryThresholds(flag_at=0.3, block_at=None),
+        "threat": CategoryThresholds(flag_at=None, block_at=None),
+    },
+)
+
+
+@pytest.fixture
+def database_path(tmp_path: Path) -> str:
+    return str(tmp_path / "moderation.db")
+
+
+@pytest.fixture
+def store(database_path: str) -> Iterator[SqliteModerationStore]:
+    store = SqliteModerationStore(database_path)
+    yield store
+    store.close()
+
+
+def item(number: int, text: str = "some text") -> TextItem:
+    return TextItem(f"item-{number}", text, "author-1", "context-1")
+
+
+def submit_each(store: SqliteModerationStore, *answers: Scores | Exception) -> None:
+    """Submit item-1, item-2 and so on, a minute apart, one per answer."""
+    pipeline = ModerationPipeline(
+        ScriptedClassifier(*answers), POLICY, store, now=TickingClock(START)
+    )
+    for number in range(1, len(answers) + 1):
+        pipeline.submit(item(number))
+
+
+def retrying(
+    store: SqliteModerationStore, classifier: ScriptedClassifier, policy: Policy = POLICY
+) -> ModerationPipeline:
+    return ModerationPipeline(classifier, policy, store, now=lambda: RETRIED_AT)
+
+
+def verdicts_and_bases(
+    store: SqliteModerationStore, item_id: str
+) -> list[tuple[Verdict, Basis]]:
+    return [(entry.verdict, entry.basis) for entry in store.entries_for(item_id)]
+
+
+HOLD_AFTER_A_FAILURE = (Verdict.HOLD, Basis.CLASSIFIER_FAILURE)
+FLAG_AFTER_A_FAILURE = (Verdict.FLAG, Basis.CLASSIFIER_FAILURE)
+HOLD_NOT_SET_UP = (Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP)
+
+
+def test_only_the_oldest_held_items_up_to_the_limit_are_scored_again(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, scores_of(), TIMEOUT, scores_of(insult=0.7), TIMEOUT, TIMEOUT)
+    classifier = ScriptedClassifier(scores_of(), scores_of(insult=0.95))
+    appended = retrying(store, classifier).retry_held(limit=2)
+    assert [(entry.item_id, entry.verdict) for entry in appended] == [
+        ("item-2", Verdict.ALLOW),
+        ("item-4", Verdict.BLOCK),
+    ]
+    assert [len(store.entries_for(f"item-{n}")) for n in range(1, 6)] == [1, 2, 1, 2, 1]
+    held = store.list_by_verdict(Verdict.HOLD, limit=10)
+    assert [stored.item.item_id for stored in held] == ["item-5"]
+
+
+def test_a_retry_that_succeeds_appends_one_entry_under_the_active_policy(
+    store: SqliteModerationStore,
+) -> None:
+    pipeline = ModerationPipeline(ScriptedClassifier(TIMEOUT), POLICY, store)
+    pipeline.submit(item(1, text="  some\u200b   text\n"))
+    classifier = ScriptedClassifier(scores_of(insult=0.2, spam=0.3))
+    active = replace(POLICY, version="policy-2")
+    appended = retrying(store, classifier, active).retry_held(limit=10)
+    assert appended == [
+        AuditEntry(
+            item_id="item-1",
+            at=RETRIED_AT,
+            verdict=Verdict.FLAG,
+            basis=Basis.SCORES,
+            reasons=(Reason("spam", 0.3, 0.3),),
+            scores={"insult": 0.2, "spam": 0.3, "threat": 0.0},
+            classifier="scripted",
+            model_asked="scripted-1",
+            model_reported="scripted-1-reported",
+            policy_version="policy-2",
+            failure=None,
+            reviewer_id=None,
+            note=None,
+        )
+    ]
+    assert classifier.texts == ["some text"]
+    stored = store.find_item("item-1")
+    assert stored is not None
+    assert stored.latest == appended[0]
+    assert store.entries_for("item-1")[1:] == appended
+
+
+def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, TIMEOUT)
+    classifier = ScriptedClassifier(ClassifierError("http_500"), TIMEOUT)
+    pipeline = retrying(store, classifier)
+    first_retry = pipeline.retry_held(limit=10)
+    second_retry = pipeline.retry_held(limit=10)
+    assert verdicts_and_bases(store, "item-1") == [
+        HOLD_AFTER_A_FAILURE,
+        HOLD_AFTER_A_FAILURE,
+        FLAG_AFTER_A_FAILURE,
+    ]
+    assert store.entries_for("item-1")[1:] == first_retry + second_retry
+    assert first_retry[0].failure == "http_500"
+    unscored = second_retry[0]
+    assert unscored == AuditEntry(
+        item_id="item-1",
+        at=RETRIED_AT,
+        verdict=Verdict.FLAG,
+        basis=Basis.CLASSIFIER_FAILURE,
+        reasons=(),
+        scores=None,
+        classifier="scripted",
+        model_asked="scripted-1",
+        model_reported=None,
+        policy_version="policy-1",
+        failure="timeout",
+        reviewer_id=None,
+        note=None,
+    )
+    assert pipeline.retry_held(limit=10) == []
+    assert len(classifier.texts) == 2
+
+
+def test_a_classifier_that_is_not_set_up_ends_the_run_and_appends_nothing(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, TIMEOUT, TIMEOUT, TIMEOUT)
+    classifier = ScriptedClassifier(scores_of(), ClassifierNotSetUp("http_401"))
+    with pytest.raises(ClassifierNotSetUp, match="http_401"):
+        retrying(store, classifier).retry_held(limit=10)
+    assert len(classifier.texts) == 2
+    assert [len(store.entries_for(f"item-{n}")) for n in (1, 2, 3)] == [2, 1, 1]
+    held = store.list_by_verdict(Verdict.HOLD, limit=10)
+    assert [stored.item.item_id for stored in held] == ["item-2", "item-3"]
+
+
+def test_a_classifier_that_is_not_set_up_uses_none_of_an_items_retries(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, ClassifierNotSetUp("http_401"))
+    classifier = ScriptedClassifier(ClassifierNotSetUp("http_403"), *[TIMEOUT] * 3)
+    pipeline = retrying(store, classifier)
+    with pytest.raises(ClassifierNotSetUp):
+        pipeline.retry_held(limit=10)
+    for _ in range(3):
+        pipeline.retry_held(limit=10)
+    assert verdicts_and_bases(store, "item-1") == [
+        HOLD_NOT_SET_UP,
+        HOLD_AFTER_A_FAILURE,
+        HOLD_AFTER_A_FAILURE,
+        FLAG_AFTER_A_FAILURE,
+    ]
+
+
+class ClassifierThatLetsAnotherRunGoFirst(ScriptedClassifier):
+    """Before it answers, another pipeline finishes its own `retry_held`."""
+
+    def __init__(self, other: ModerationPipeline, *answers: Scores | Exception) -> None:
+        super().__init__(*answers)
+        self._other = other
+        self.appended_by_the_other: list[AuditEntry] = []
+
+    def score(self, text: str) -> Scores:
+        self.appended_by_the_other = self._other.retry_held(limit=10)
+        return super().score(text)
+
+
+def test_two_runs_at_the_same_moment_that_both_fail_append_one_entry_for_an_item(
+    store: SqliteModerationStore, database_path: str
+) -> None:
+    submit_each(store, TIMEOUT)
+    other_store = SqliteModerationStore(database_path)
+    other = retrying(other_store, ScriptedClassifier(TIMEOUT))
+    classifier = ClassifierThatLetsAnotherRunGoFirst(other, TIMEOUT)
+    appended = retrying(store, classifier).retry_held(limit=10)
+    other_store.close()
+    assert appended == []
+    assert store.entries_for("item-1")[1:] == classifier.appended_by_the_other
+    assert verdicts_and_bases(store, "item-1") == [HOLD_AFTER_A_FAILURE] * 2
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_a_limit_below_one_is_refused(store: SqliteModerationStore, limit: int) -> None:
+    submit_each(store, TIMEOUT)
+    classifier = ScriptedClassifier()
+    with pytest.raises(ValueError, match="limit"):
+        retrying(store, classifier).retry_held(limit=limit)
+    assert classifier.texts == []
