@@ -319,3 +319,5 @@ def test_a_test_that_opens_a_network_connection_fails() -> None:
         socket.create_connection(("a-host-name.invalid", 443), timeout=1)
     with pytest.raises(pytest.fail.Exception, match=refused):
         socket.gethostbyname("a-host-name.invalid")
+    with pytest.raises(pytest.fail.Exception, match=refused):
+        socket.gethostbyaddr("127.0.0.1")

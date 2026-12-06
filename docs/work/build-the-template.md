@@ -53,7 +53,7 @@ Stage 3
 
 Stage 4
 
-- [ ] 8. `openai_moderation_classifier.py`. Proof: rules 24, 25 and 26.
+- [x] 8. `openai_moderation_classifier.py`. Proof: rules 24, 25 and 26.
 - [ ] 8a. By the owner, with a real key: answer each item under "Checked by hand
       against the real API" in `docs/spec/pipeline.md` and write the answers there.
 - [ ] 9. `command_line.py`. Proof: one test calls `run` with a scripted classifier and
@@ -81,7 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 7 are done. Start at step 8, `openai_moderation_classifier.py`, on a new
-branch. It adds the OpenAI SDK as the first dependency. Step 8a follows it and is the
-owner's. A test already loads `policy.example.toml` and checks its values; the comparison
-with the classifier's thirteen categories, the rest of rule 26, waits for step 8.
+Steps 1 to 8 are done. Step 8a is waiting on the owner, with a real key. Start at
+step 9, `command_line.py`, on a new branch. `build_openai_client` with an empty key
+raises the SDK's own error, so the command line checks that `OPENAI_API_KEY` is set
+before it builds the classifier for `submit` and `retry-held`.

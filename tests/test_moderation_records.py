@@ -171,6 +171,18 @@ def test_a_review_appends_one_entry_with_the_fields_of_a_review(
     assert records_of(store).pending_reviews(limit=10) == []
 
 
+def test_a_review_copies_the_policy_version_of_the_flag_not_of_the_first_entry(
+    store: SqliteModerationStore,
+) -> None:
+    pipeline_with(store, TIMEOUT, policy=replace(POLICY, version="policy-0")).submit(
+        item(1)
+    )
+    pipeline_with(store, FLAGGED).retry_held(limit=10)
+    review = records_of(store).review("item-1", "reviewer-1", Verdict.ALLOW)
+    assert review.policy_version == "policy-1"
+    assert store.entries_for("item-1")[2].policy_version == "policy-1"
+
+
 def test_a_review_with_no_note_stores_none(store: SqliteModerationStore) -> None:
     submit_each(store, FLAGGED)
     records_of(store).review("item-1", "reviewer-1", Verdict.BLOCK)

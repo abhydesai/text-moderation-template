@@ -20,5 +20,12 @@ def refuse_network_connections(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket.socket, "connect_ex", refuse)
-    for look_up in ("getaddrinfo", "gethostbyname", "gethostbyname_ex"):
+    look_ups = (
+        "getaddrinfo",
+        "gethostbyname",
+        "gethostbyname_ex",
+        "gethostbyaddr",
+        "getnameinfo",
+    )
+    for look_up in look_ups:
         monkeypatch.setattr(socket, look_up, refuse)
