@@ -90,11 +90,17 @@ def test_a_category_with_only_a_block_threshold_allows_a_score_below_it() -> Non
     assert decide({"threat": 0.8}, policy_of(threat=(None, 0.9))) == (Verdict.ALLOW, ())
 
 
-def test_a_block_in_one_category_wins_over_a_flag_in_another() -> None:
-    policy = policy_of(insult=(0.5, 0.9), spam=(0.3, None))
-    verdict, reasons = decide({"insult": 0.95, "spam": 0.6}, policy)
+def test_a_block_in_one_category_wins_over_a_flag_in_an_earlier_one() -> None:
+    policy = policy_of(insult=(0.5, None), threat=(0.5, 0.9))
+    verdict, reasons = decide({"insult": 0.6, "threat": 0.95}, policy)
     assert verdict is Verdict.BLOCK
-    assert reasons == (Reason("insult", 0.95, 0.9),)
+    assert reasons == (Reason("threat", 0.95, 0.9),)
+
+
+def test_a_score_of_0_reaches_a_threshold_of_0() -> None:
+    verdict, reasons = decide({"insult": 0.0}, policy_of(insult=(0.0, None)))
+    assert verdict is Verdict.FLAG
+    assert reasons == (Reason("insult", 0.0, 0.0),)
 
 
 def test_the_reasons_of_a_flag_are_ordered_by_category() -> None:
@@ -197,6 +203,13 @@ def test_a_policy_file_is_refused_when_its_thresholds_are(
     content = VALID_POLICY.split("[thresholds")[0] + thresholds + "\n"
     with pytest.raises(InvalidPolicy, match=re.escape(message)):
         load_policy(write_policy(tmp_path, content))
+
+
+def test_a_policy_file_that_is_not_utf_8_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "policy.toml"
+    path.write_bytes(VALID_POLICY.replace("an owner", "Ren\u00e9e").encode("cp1252"))
+    with pytest.raises(InvalidPolicy, match="TOML"):
+        load_policy(path)
 
 
 def test_the_example_policy_loads_with_the_values_the_spec_lists() -> None:
