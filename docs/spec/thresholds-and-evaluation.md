@@ -84,6 +84,21 @@ examples, so the set says nothing about their thresholds. The harmful examples a
 abusive text, because a threshold cannot be tried without it; they are kept to what
 those five categories need.
 
+| Items | Count |
+|---|---|
+| With no label | 60 |
+| Labelled harassment | 19 |
+| Labelled harassment/threatening | 7 |
+| Labelled hate | 14 |
+| Labelled hate/threatening | 5 |
+| Labelled violence | 16 |
+| All | 100 |
+
+An item may carry more than one label, so the labelled rows add up to more than the 40
+labelled items: a threat is also labelled harassment or hate, and a threat that names
+physical harm is also labelled violence. Some items with no label use the words of
+abuse harmlessly, such as "I could kill for a slice of pizza right now".
+
 `load_labelled_items` raises `ValueError` for: a line that is not a JSON object or
 lacks one of the three keys; an `item_id` or a `text` that is not text; a `harmful_in`
 that is not a list of names; an id labelled twice. Other keys on a line are ignored.
@@ -93,6 +108,14 @@ that is not a list of names; an id labelled twice. Other keys on a line are igno
 `text-moderation score-labelled-set` is run by the owner with a real key. It sends each
 item's normalised text through the same classifier as `submit`, and writes the file only
 when every item was scored. The scores are never written by hand.
+
+- It takes `--labelled` and `--scores`, as `evaluate` does, and prints the number of
+  items scored and the path of the file.
+- When the classifier fails on an item, the command is refused with `InvalidEvaluation`,
+  which names the item and the class of the classifier's error, and nothing is written.
+- It writes the scores beside the file first, under the file's name with `.unchecked`
+  added, and reads them back with `load_saved_scores`. Scores that function refuses are
+  deleted and the command is refused, so a file it leaves is one `evaluate` can read.
 
 `load_saved_scores` raises `PolicyMismatch` when the classifier or the model asked for
 differs from the policy's, and `ValueError` for: a labelled item with a label that is
@@ -159,6 +182,12 @@ threshold, which is the table an owner chooses a threshold from. `--labelled` an
 In an `ErrorCounts`, harmless means not labelled harmful in that category, whatever the
 item's other labels. In a `PolicyReport`, `harmful_allowed`, `harmless_flagged` and
 `harmless_blocked` count whole items: one with any label, or with none.
+
+`evaluate` is refused with `InvalidEvaluation` when a file cannot be read or one of the
+two loaders raises `ValueError`, when `--category` names a category the policy lacks,
+and when only one of `--category` and `--thresholds` is given. Until the saved scores
+are committed, `evaluate` with the default paths is refused, because the file is
+missing.
 
 A set of 100 made-up items shows how the command works. It does not say how a policy
 behaves on an application's own text; an owner replaces the set with a labelled sample

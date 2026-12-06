@@ -23,6 +23,7 @@ from text_moderation.moderation_types import (
     Verdict,
 )
 
+LABELLED_SET = Path(__file__).parent.parent / "evaluation" / "labelled_items.jsonl"
 POLICY = Policy(
     version="1",
     owner="an owner",
@@ -229,3 +230,16 @@ def test_a_labelled_set_is_refused_for(tmp_path: Path, line: str) -> None:
     path.write_text(f"{first}\n{line}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="labelled.jsonl, line 2"):
         load_labelled_items(path)
+
+
+def test_the_labelled_set_has_harmful_examples_in_five_categories_only() -> None:
+    labelled = load_labelled_items(LABELLED_SET)
+    harmful_in = frozenset().union(*(item.harmful_in for item in labelled))
+    assert harmful_in == {
+        "harassment",
+        "harassment/threatening",
+        "hate",
+        "hate/threatening",
+        "violence",
+    }
+    assert any(not item.harmful_in for item in labelled)

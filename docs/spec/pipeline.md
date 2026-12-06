@@ -437,8 +437,12 @@ It is run as `uv run python -m text_moderation.command_line <command>`.
 - A refusal returns 1 and prints `{"error": "<the error's class>", "message": "..."}`.
   The refusals are `InvalidItem`, `ConflictingItem`, `InvalidReview`,
   `ReviewNotPending`, `StoreBusy`, `InvalidPolicy`, `PolicyMismatch`,
-  `ClassifierNotSetUp` from `retry-held`, and `MissingSetting` for a variable the
-  command needs that is not set.
+  `ClassifierNotSetUp` from `retry-held`, `InvalidEvaluation` from `evaluate` and
+  `score-labelled-set`, and `MissingSetting` for a variable the command needs that is
+  not set.
+- `evaluate` and `score-labelled-set` do not open the database and do not need
+  `MODERATION_DATABASE`. `docs/spec/thresholds-and-evaluation.md` gives their options,
+  what they print and what they refuse.
 - A wrong argument, among them a `--limit` below 1, ends the command with the argument
   parser's own message and the status 2.
 - With no `OPENAI_API_KEY`, `submit` holds the item with the failure `missing_key`.
