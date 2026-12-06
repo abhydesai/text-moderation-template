@@ -98,8 +98,8 @@ class ModerationPipeline:
             # A reason that is not a failure code may quote the text, so it is dropped.
             raise type(error)(f"unexpected_{type(error).__name__}") from None
         # Any exception from `score` is a failure, whatever its class.
-        except Exception as error:  # noqa: BLE001
-            raise ClassifierError(f"unexpected_{type(error).__name__}") from None
+        except Exception as error:
+            raise ClassifierError(f"unexpected_{type(error).__name__}") from error
         if scores.by_category.keys() != self._policy.thresholds.keys():
             raise ClassifierError("category_mismatch")
         if not all(_is_a_score(score) for score in scores.by_category.values()):
