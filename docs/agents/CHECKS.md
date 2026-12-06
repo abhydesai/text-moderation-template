@@ -33,7 +33,8 @@ up the equivalent checks and confirm the tools with the user.
 - Add `.gitleaks.toml` with gitleaks' default rules and the rule below. It flags a path
   inside a person's home folder, on macOS, Linux and Windows, because such a path names
   a person and their machine. Every gitleaks run in the commands, the hook and CI reads
-  this file.
+  this file. `npm run secrets` reads it through `.gitleaks.working-folder.toml`, which
+  also leaves the git-ignored `.env` out of the scan of the working folder.
 
 ```toml
 [extend]

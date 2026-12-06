@@ -131,7 +131,7 @@ with where each would attach in the
 | `tests/` | The tests, with the scripted classifier and the tests of the store's contract |
 | `policy.example.toml` | The example policy |
 | `evaluation/labelled_items.jsonl`, `evaluation/saved_scores.jsonl` | The labelled set, and the scores the example policy's model gave it |
-| `package.json`, `pyproject.toml`, `lefthook.yml`, `.gitleaks.toml` | The checks and the pre-commit hook |
+| `package.json`, `pyproject.toml`, `lefthook.yml`, `.gitleaks.toml`, `.gitleaks.working-folder.toml` | The checks and the pre-commit hook |
 | `.github/workflows/ci.yaml` | The `check` job, which runs `npm run check` on every push |
 | `.github/workflows/review-pull-requests.yaml`, `.ai-code-review.toml` | The review of each pull request by `ai-code-review`, and its settings |
 | `.claude/settings.json` | The hooks for Claude Code: the checks at the end of a turn, and no edits to `.env` |

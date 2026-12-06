@@ -1,0 +1,10 @@
+# The settings of `npm run secrets`, which scans the working folder. That scan would
+# report the local keys file, which git ignores, so the file is left out of it. The
+# pre-commit hook and CI read `.gitleaks.toml` alone, so a `.env` that is staged or
+# committed is still scanned.
+[extend]
+path = ".gitleaks.toml"
+
+[[allowlists]]
+description = "The local keys file, which git ignores"
+paths = ['''^\.env$''']
