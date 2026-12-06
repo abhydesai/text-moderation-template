@@ -117,11 +117,31 @@ template leaves out, such as that classifier, appeals and an HTTP service, is li
 with where each would attach in the
 ["Not built" table of `docs/SPEC.md`](docs/SPEC.md#not-built-and-where-each-attaches).
 
+## Make it your own
+
+1. Create a new repo from this one, under your project's own name.
+2. Open a coding agent in the repo and say what text you need to moderate.
+
+The agent then follows `docs/agents/START.md`. It takes these steps, which you can also
+take by hand:
+
+1. It asks about the use: the text and who reads it, whether the text is shown before
+   the verdict arrives, the classifier, the policy owner, the reviewers, and how the
+   application calls the project.
+2. It runs the project as it is, with the example policy and the labelled set.
+3. It compares your answers with what is built, and lists which parts your use needs
+   replaced or added. You agree the list before any code changes. For some uses the
+   list is empty and only the policy file and the labelled set change.
+4. It makes the repo yours: the name, the README, the spec's overview, the changelog
+   and your own policy file.
+5. It plans the first piece of work, if there is one.
+
 ## Files
 
 | File | What it holds |
 |---|---|
 | `AGENTS.md` | How to work in this repo |
+| `docs/agents/START.md` | The steps an agent follows once to make the project your own |
 | `docs/SPEC.md` | How the system works, what is built and what is not |
 | `docs/spec/pipeline.md` | The Python modules, the types, the functions and the rules the tests check |
 | `docs/spec/thresholds-and-evaluation.md` | Who sets the thresholds, the example policy and the evaluation command |

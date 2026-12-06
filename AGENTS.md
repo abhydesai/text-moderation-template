@@ -3,6 +3,12 @@
 Started from [agent-repo-template](https://github.com/abhydesai/agent-repo-template),
 version 2026-12-04.7.
 
+## Starting your own moderation project
+
+If `docs/agents/START.md` exists and this repo is not the template's own, the project
+has not been made the person's own yet. Follow that file before any other work. Its
+last step deletes it and this section.
+
 ## Before a change
 
 - Read `docs/SPEC.md`, and open only the area files it links to that the change needs.
