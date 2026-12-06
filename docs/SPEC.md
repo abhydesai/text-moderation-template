@@ -58,6 +58,8 @@ Update this section in the change that builds a part.
 
 - The command line, with `submit`, `retry-held`, `queue`, `review` and `history`. The
   commands `evaluate` and `score-labelled-set` are not built yet.
+- The evaluation's functions: the two loaders and the counts of a policy's errors on a
+  labelled set. The labelled set itself is not built yet.
 
 ## How it works
 

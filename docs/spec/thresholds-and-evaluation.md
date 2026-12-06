@@ -84,6 +84,10 @@ examples, so the set says nothing about their thresholds. The harmful examples a
 abusive text, because a threshold cannot be tried without it; they are kept to what
 those five categories need.
 
+`load_labelled_items` raises `ValueError` for: a line that is not a JSON object with
+the three keys; an `item_id` or a `text` that is not text; a `harmful_in` that is not a
+list of names; an id labelled twice.
+
 ### The saved scores
 
 `text-moderation score-labelled-set` is run by the owner with a real key. It sends each
@@ -91,10 +95,10 @@ item's normalised text through the same classifier as `submit`, and writes the f
 when every item was scored. The scores are never written by hand.
 
 `load_saved_scores` raises `PolicyMismatch` when the classifier or the model asked for
-differs from the policy's, and `ValueError` for: an item of the labelled set with no
-scores; an item scored twice; an id that is not in the labelled set; scores whose
-categories are not exactly the policy's; a score that is not a finite number from 0 to
-1.
+differs from the policy's, and `ValueError` for: a line that is not a JSON object with
+the five keys; an item of the labelled set with no scores; an item scored twice; an id
+that is not in the labelled set; scores whose categories are not exactly the policy's; a
+score that is not a finite number from 0 to 1.
 
 ```python
 @dataclass(frozen=True)
@@ -145,6 +149,10 @@ def evaluate_policy(
 0.1,0.2,...` prints a list of `ErrorCounts` of the kind `candidate`, one per listed
 threshold, which is the table an owner chooses a threshold from. `--labelled` and
 `--scores` give other paths for the two files.
+
+In an `ErrorCounts`, harmless means not labelled harmful in that category, whatever the
+item's other labels. In a `PolicyReport`, `harmful_allowed`, `harmless_flagged` and
+`harmless_blocked` count whole items: one with any label, or with none.
 
 A set of 100 made-up items shows how the command works. It does not say how a policy
 behaves on an application's own text; an owner replaces the set with a labelled sample

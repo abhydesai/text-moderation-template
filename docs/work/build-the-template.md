@@ -81,7 +81,8 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Steps 1 to 9 are done. Step 8a is waiting on the owner, with a real key. Start at
-step 10 on a new branch: `evaluate_thresholds.py`, the labelled set and the commands
-`evaluate` and `score-labelled-set`, which `command_line.py` does not have yet. Step
-10a follows it and is the owner's.
+Steps 1 to 9 are done. Step 8a is waiting on the owner, with a real key. Of step 10,
+`evaluate_thresholds.py` and its tests are done. Left of it, for a new branch: the
+labelled set `evaluation/labelled_items.jsonl` and the commands `evaluate` and
+`score-labelled-set`, which `command_line.py` does not have yet. Step 10a follows it
+and is the owner's.
