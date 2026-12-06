@@ -32,8 +32,9 @@ version 2026-12-04.7.
 - Update `CHANGELOG.md` when the change is one a user of the project would notice.
 - Close the work's file in `docs/work/`: move what lasts into `docs/SPEC.md` and
   `docs/DECISIONS.md`, then delete it.
-- A change reaches `main` through a pull request, which the user merges. Work that is
-  built in stages has one pull request per stage.
+- A change reaches `main` through a pull request, which the user merges. A pull request
+  stays under 700 changed lines, added and removed together, so a stage of the build
+  may take more than one.
 
 ## Commits and pushes
 

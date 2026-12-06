@@ -15,9 +15,9 @@ leaves out and where each would attach.
 
 ## Status
 
-Nothing is built yet. `docs/SPEC.md` describes what will be built, and
-`docs/work/build-the-template.md` holds the build steps. This README gains the commands
-and the setup when they exist.
+The build is in progress and nothing can be run yet. `docs/SPEC.md` describes what
+will be built and lists what is built so far, and `docs/work/build-the-template.md`
+holds the build steps. This README gains the commands and the setup when they exist.
 
 ## How it works
 
