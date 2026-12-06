@@ -18,3 +18,7 @@ Run this after the review fixes and before the merge.
 ## Mistakes seen once
 
 Add one line per mistake at the end: the date and what went wrong.
+
+- 2026-12-05: a Python block in a spec file failed `ruff format --check`, which also
+  reads Markdown. A repeat adds to `AGENTS.md`: run `npm run format` after writing a
+  Python block in a document.

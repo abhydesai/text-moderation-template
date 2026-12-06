@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+# The match reported is the folder's name, because gitleaks' default settings pass
+# over a match that is a whole path under `/home/`.
+[[rules]]
+id = "home-folder-path"
+description = "A path inside a person's home folder"
+regex = '''(?:^|[^A-Za-z0-9._-])(?:/Users/|/home/|[A-Za-z]:[\\/]+(?i:users)[\\/]+)([A-Za-z0-9._-]+)'''
+secretGroup = 1
+
+# Folders that tools write on each machine and git ignores hold such paths.
+[[rules.allowlists]]
+paths = ['''(?:^|/)(?:\.venv|\.ruff_cache|\.pytest_cache|__pycache__)/''']

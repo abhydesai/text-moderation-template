@@ -1,6 +1,6 @@
 # Build the template
 
-Status: planned
+Status: in progress
 
 ## What and why
 
@@ -25,7 +25,7 @@ answer under "Checked by hand" itself.
 
 Stage 1
 
-- [ ] 1. Checks, hooks and CI as `docs/agents/CHECKS.md` describes, for the Python half
+- [x] 1. Checks, hooks and CI as `docs/agents/CHECKS.md` describes, for the Python half
       only, with the agent hooks for Claude Code. The frontend tools and Playwright
       are left out, in the commands and in CI, and `check:quick` runs the same as
       `check`. Proof: `npm run check` passes on a placeholder module and test, and the
@@ -81,4 +81,7 @@ real API" in `docs/spec/pipeline.md`, and is answered in step 8a.
 
 ## Notes for the next session
 
-Nothing is built. Start at step 1.
+Step 1 is done: the `check` job passed on GitHub and the start instructions are
+deleted. Start at step 2, which replaces the placeholder test
+`tests/test_package_imports.py` and the `PACKAGE_NAME` line in
+`text_moderation/__init__.py`.
