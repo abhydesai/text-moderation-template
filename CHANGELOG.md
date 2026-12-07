@@ -8,6 +8,8 @@ the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
 
+- An "At scale" section in `docs/SPEC.md`, with a short one in the README: what
+  breaks first as the pipeline grows, the sign of it, and where each fix attaches.
 - A code of conduct, a contributing guide, a security policy, issue forms and a pull
   request template, from agent-repo-template 2026-12-06.1.
 
