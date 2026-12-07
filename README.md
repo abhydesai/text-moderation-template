@@ -130,6 +130,15 @@ template leaves out, such as that classifier, appeals and an HTTP service, is li
 with where each would attach in the
 ["Not built" table of `docs/SPEC.md`](docs/SPEC.md#not-built-and-where-each-attaches).
 
+## At scale
+
+The store is one SQLite file, and the classifier is called while its write lock is held,
+so one item is submitted at a time. The first break comes once submissions from more
+than one process overlap: each waits for the call before it, and after 30 seconds is
+refused with `StoreBusy`. The breaks that follow, as items, reviewers and languages
+grow, are listed in order with their fix and where it attaches in
+["At scale" in `docs/SPEC.md`](docs/SPEC.md#at-scale-what-breaks-first-and-where-the-fix-attaches).
+
 ## Make it your own
 
 1. Create a new repo from this one, under your project's own name.
