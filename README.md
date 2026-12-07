@@ -32,12 +32,6 @@ It has no HTTP service and no reviewer screen, and it moderates English only. Th
 list of what is left out is in the
 ["Not built" table of `docs/SPEC.md`](docs/SPEC.md#not-built-and-where-each-attaches).
 
-## Status
-
-Every part in `docs/SPEC.md` under "What is built" is built. The tests answer the
-classifier from a script and call no service. The OpenAI classifier was also run against
-the real API, and `docs/spec/pipeline.md` records what that showed.
-
 ## Set up
 
 The project needs [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the
