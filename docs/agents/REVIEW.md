@@ -20,7 +20,7 @@ earlier change. The tool reads it as an earlier round of this change and counts 
 From the `ai-code-review` folder:
 
 ```
-uv run ai-code-review run --checkout <this project's folder> --base main --out <this project's folder>/ai-code-review-findings.json
+uv run ai-code-review run --checkout <this project's folder> --base main --pull-request <its number> --out <this project's folder>/ai-code-review-findings.json
 uv run ai-code-review gate --checkout <this project's folder> --findings <this project's folder>/ai-code-review-findings.json
 ```
 
@@ -39,3 +39,12 @@ on the round cap, stop and tell the person. Then follow `docs/agents/IMPROVE.md`
 The person may choose to merge without another round when every `critical` is fixed.
 `gate` still prints FAIL in that case, so say in the pull request what was fixed and why
 no further round was run.
+
+When a `suggestion` is taken into the code, record it by its id from the findings file:
+
+```
+uv run ai-code-review taken --checkout <this project's folder> <finding id>...
+```
+
+Without records of the reviews, which the tool's `README.md` describes, the command says
+so and records nothing.
