@@ -27,7 +27,7 @@ its saved scores. A scripted classifier for the tests lives under `tests/`.
 
 ```python
 class Verdict(StrEnum):    # ALLOW, FLAG, BLOCK, HOLD
-class Basis(StrEnum):      # SCORES, CLASSIFIER_FAILURE, PROVIDER_FAILURE,
+class Basis(StrEnum):      # CLAIM, SCORES, CLASSIFIER_FAILURE, PROVIDER_FAILURE,
                            # CLASSIFIER_NOT_SET_UP, REVIEW
 
 @dataclass(frozen=True)
@@ -126,11 +126,16 @@ What an audit entry holds, by its basis:
 | `reviewer_id` | `None` | `None` | `None` | set |
 | `note` | `None` | `None` | `None` | the reviewer's note, or `None` |
 
+An entry with the basis `CLAIM` is the first entry of every item, written when its id
+is claimed and before it is scored. It has the fields of the `PROVIDER_FAILURE` column,
+except that `failure` is `None` and `at` is the item's `received_at`.
+
 An entry with verdict `FLAG` and basis `CLASSIFIER_FAILURE` is an unscored item: it used
 its retries and waits for a reviewer.
 
 `attempts` is the number of an item's entries with the basis `SCORES` or
-`CLASSIFIER_FAILURE`. An entry with the basis `PROVIDER_FAILURE` is not an attempt.
+`CLASSIFIER_FAILURE`. An entry with the basis `CLAIM` or `PROVIDER_FAILURE` is not an
+attempt.
 
 The failure codes are a closed set: `timeout`, `unreachable`, `http_<status>`,
 `malformed_response`, `missing_key`, `category_mismatch`, `invalid_score` and
@@ -163,11 +168,8 @@ class Classifier(Protocol):
 class ModerationStore(Protocol):
     # raises ConflictingItem, StoreBusy
     def submit_once(
-        self,
-        item: TextItem,
-        received_at: datetime,
-        evaluate: Callable[[], AuditEntry],
-    ) -> StoredItem: ...
+        self, item: TextItem, received_at: datetime, first_entry: AuditEntry
+    ) -> tuple[StoredItem, bool]: ...  # the item, and whether this call stored it
     def find_item(self, item_id: str) -> StoredItem | None: ...
     # raises StoreBusy
     def append_entry(self, entry: AuditEntry, expected_entries: int) -> bool: ...
@@ -180,11 +182,13 @@ wrong key. That failure is not the item's, and no retry helps with it.
 
 What a store must hold:
 
-- `submit_once` takes the write lock before it looks the id up. For a new id it calls
-  `evaluate`, then writes the item and the entry together. For a known id with the same
-  content it returns the stored item and does not call `evaluate`. For a known id with
-  different content it raises `ConflictingItem`. If `evaluate` raises, nothing is
-  written.
+- `submit_once` looks the id up and writes in one transaction. For a new id it writes
+  the item and `first_entry` together and returns the item with `True`. For a known id
+  with the same content it writes nothing and returns the stored item with `False`.
+  For a known id with different content it raises `ConflictingItem`. Of two calls
+  with one new id at the same moment, one stores the item and the other gets it back
+  with `False`.
+- No method of a store calls the classifier or waits for one.
 - The same content means the same `text` as written, the same `author_id` and the same
   `context_id`. Nothing is normalised for the comparison.
 - `append_entry` appends only if the item has exactly `expected_entries` entries.
@@ -205,14 +209,12 @@ The SQLite store:
   objects on the same file.
 - `submit_once` and `append_entry` start with `BEGIN IMMEDIATE`.
 - A time is stored as text in UTC, so that the order of the text is the order of the
-  times. A time with no timezone raises `ValueError`, in `submit_once` before the
-  write lock is taken and `evaluate` is called.
+  times. A time with no timezone raises `ValueError` and nothing is written.
 - `close` closes the connection. Only the thread that made a store object can use it or
   close it.
-- The classifier is called while the write lock is held, so one item is submitted at a
-  time. A second writer waits up to 30 seconds, which is longer than a classifier call
-  usually takes under its limit of 10, and then gets `StoreBusy`. `wait_seconds` sets the wait, and a test
-  shortens it.
+- The write lock is held only for the lookup and the write of one call. A second
+  writer waits up to 30 seconds and then gets `StoreBusy`. `wait_seconds` sets the
+  wait, and a test shortens it.
 
 ## Functions
 
@@ -273,12 +275,24 @@ while the classifier is down.
 
 1. An empty `item_id`, `author_id` or `context_id` raises `InvalidItem` before the store
    is touched.
-2. Inside `submit_once`, for a new id: the text is normalised, and text that is empty
-   after normalising raises `InvalidItem`. The classifier scores the normalised text.
-   `received_at` is the time before the store is called, and the entry's `at` is the
+2. The text is normalised, and text that is empty after normalising raises
+   `InvalidItem`, also before the store is touched.
+3. The id is claimed with `submit_once`: the first entry is hold with the basis
+   `CLAIM`, and `received_at` and the entry's `at` are the time before the store is
+   called. A known id returns its current entry and nothing else happens, so a second
+   submission while the first is being scored gets the claim's hold.
+4. For a new id the classifier scores the normalised text, with no lock of the store
+   held. Valid scores go to `decide`, and the entry has the basis `SCORES`. A failure
+   gives the entry described under "A classifier failure". The entry's `at` is the
    time after the classifier answered.
-3. Valid scores go to `decide`, and the entry has the basis `SCORES`.
-4. A failure gives the entry described under "A classifier failure".
+5. The entry is appended with `append_entry` and 1 expected entry, and returned. If
+   the append is refused, a `retry_held` run took the claim first, and the item's
+   current entry is returned.
+
+A claim whose verdict is never appended, because the process ended during the call or
+the append raised `StoreBusy`, stays held. `retry_held` scores it like any held item.
+No lease and no recovery worker is built, so a `retry_held` run can take a claim whose
+first call is still running, at the cost of one classifier call.
 
 A caller that got hold or flag learns the later verdict by reading the item's history
 by its id: `ModerationRecords.history` returns its entries, and the last one is the
@@ -292,7 +306,8 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
 
 - `ClassifierNotSetUp`: in `submit`, the entry is hold with the basis
   `CLASSIFIER_NOT_SET_UP`. In `retry_held`, nothing is appended for the item and the
-  exception is raised, which ends the run. Such entries never count as a retry.
+  exception is raised, which ends the run. Such entries never count as a retry, and
+  neither does a claim.
 - A classifier gives the codes `timeout`, `unreachable`, `http_<status>`,
   `malformed_response`, `missing_key`, `category_mismatch` and `invalid_score`. A
   `ClassifierError` with any other `reason` is stored as `unexpected_<its class name>`,
@@ -381,7 +396,7 @@ pipeline is built, not when the file is loaded.
   the model the policy names and one text.
 - `build_openai_client` makes the SDK client with retries off and a time limit of 10
   seconds. Retries are the pipeline's, through `retry_held`. The SDK's own defaults
-  would retry and wait far longer while the store's write lock is held. The SDK applies
+  would retry and wait far longer before the item gets a verdict. The SDK applies
   the limit to connecting, to sending and to each wait for data, not to the call as a
   whole, so one call can take longer than 10 seconds. A limit on the whole call is not
   built.
@@ -463,10 +478,10 @@ Each rule is one or more tests. The pipeline's tests use the scripted classifier
 of two callers at the same moment uses two store objects on one temporary file.
 
 1. Submitting the same item twice returns the same entry, calls the classifier once and
-   leaves one audit entry. After a review, submitting it again returns the review's
+   leaves the claim and one more audit entry. After a review, submitting it again returns the review's
    entry.
-2. Two submissions of one new id at the same moment give one stored item, one call of
-   `evaluate` and one entry.
+2. Two calls of `submit_once` with one new id at the same moment give one stored item
+   with one entry: one call stores it, and the other gets it back as not new.
 3. A known id with a different text, author or context raises `ConflictingItem`, writes
    nothing and does not call the classifier.
 4. `normalise_text` removes zero-width and control characters, applies NFKC, leaves one
@@ -507,15 +522,15 @@ of two callers at the same moment uses two store objects on one temporary file.
     reviewer id, and `ReviewNotPending` for an item that is unknown, not flagged or
     already reviewed. Of two reviews of one item at the same moment, one succeeds.
 19. `queue`, `review` and `history` work with no key and no policy file.
-20. Every first submission, every retry that is not refused, and every review appends
-    exactly one entry. An item's current verdict is the last entry of its history, also
-    when two entries have the same time.
+20. A first submission writes the claim and then appends one entry. Every retry that
+    is not refused and every review appends exactly one entry. An item's current
+    verdict is the last entry of its history, also when two entries have the same time.
 21. The SQLite store refuses an update, a delete or a replacement of an audit entry.
 22. `submit_once` on a known id and `append_entry` with the wrong count change nothing.
     A failure between the entry's insert and the update of the latest verdict leaves
     neither. A writer that waits past the limit gets `StoreBusy`. These run as contract
-    tests against any store, except the failure between the two writes, which is a test
-    of the SQLite store.
+    tests against any store, except the failure between the two writes and the wait
+    past the limit, which are tests of the SQLite store.
 23. Every entry has a UTC time, a policy version and the fields its basis gives in the
     table under "Types".
 24. The key and the item's text appear in no field the pipeline writes to an audit
@@ -539,6 +554,13 @@ of two callers at the same moment uses two store objects on one temporary file.
     Between an item's own failures they are not counted, so the item is flagged only
     after its own failures have used its retries, and its `attempts` leave them out.
     After such a failure a `retry_held` run goes on to the next item.
+30. While a classifier call of `submit` runs, a second submission of the same id
+    returns hold with the basis `CLAIM` and calls no classifier, and a review of
+    another item and a read of the history return. One id gets one classifier call.
+31. A claim whose verdict was never appended stays held with the one entry, and
+    `retry_held` scores it.
+32. A submission whose claim a `retry_held` run scored first appends nothing and
+    returns that run's entry.
 
 ## Checked by hand against the real API
 

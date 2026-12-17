@@ -193,3 +193,21 @@ built.
   which covers a key the provider refuses. That case is as it was: the run stops.
 - Rejected or not built: a limit on how long an item stays held, and a wait between
   retries.
+
+### 2026-12-17: an item's id is claimed first, and the classifier is called outside the write lock
+
+- Why: with the classifier called inside the store's write transaction, one slow call
+  made every other submission and every review wait. The call was also part of the
+  store's interface, as a callback of `submit_once`, so another store inherited it.
+- `submit` writes a new item with a first entry of hold, with the basis `CLAIM`, in
+  one short transaction. It then calls the classifier with no lock held and appends
+  the verdict with `append_entry`. A second submission of the id meanwhile gets hold.
+  `submit_once` takes the first entry in place of the callback and says whether it
+  stored the item.
+- A claim whose process ends before the verdict is appended stays held, and
+  `retry_held` scores it. The claim's entry is not a retry and not an attempt.
+- This replaces the 2026-12-05 entry "the classifier is called inside the store's
+  write transaction". One id is still stored once. It can be scored twice when a
+  `retry_held` run takes a claim whose first call is still running; one of the two
+  appends is refused.
+- Rejected or not built: a lease on a claim and a recovery worker.
