@@ -83,7 +83,7 @@ class ModerationPipeline:
                 item.item_id, Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, error.reason
             )
         except ClassifierError as error:
-            return self._failure_entry_for(item.item_id, error.reason, earlier=[])
+            return self._failure_entry_for(item.item_id, error.reason, at_retry=False)
 
     def _retry(self, item: TextItem) -> AuditEntry:
         try:
@@ -91,8 +91,7 @@ class ModerationPipeline:
         except ClassifierNotSetUp:
             raise
         except ClassifierError as error:
-            earlier = self._store.entries_for(item.item_id)
-            return self._failure_entry_for(item.item_id, error.reason, earlier)
+            return self._failure_entry_for(item.item_id, error.reason, at_retry=True)
 
     def _scored_entry(self, item_id: str, normalised: str) -> AuditEntry:
         scores = self._valid_scores(normalised)
@@ -143,7 +142,7 @@ class ModerationPipeline:
         return scores
 
     def _failure_entry_for(
-        self, item_id: str, failure: str, earlier: list[AuditEntry]
+        self, item_id: str, failure: str, at_retry: bool
     ) -> AuditEntry:
         """Hold on a failure of the provider, which uses no retry. On any other, hold
         while the item has a retry left, counting this failure, and flag after."""
@@ -151,7 +150,9 @@ class ModerationPipeline:
             return self._failure_entry(
                 item_id, Verdict.HOLD, Basis.PROVIDER_FAILURE, failure
             )
-        # An entry of a provider's failure has a basis of its own, so it is not counted.
+        # A new item has no earlier entry. An entry of a provider's failure has a basis
+        # of its own, so it is not counted.
+        earlier = self._store.entries_for(item_id) if at_retry else []
         earlier_failures = sum(
             entry.basis is Basis.CLASSIFIER_FAILURE for entry in earlier
         )

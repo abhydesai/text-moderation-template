@@ -229,6 +229,18 @@ def test_an_item_stays_held_through_more_failures_of_the_provider_than_it_has_re
     assert verdicts_and_bases(store, "item-1") == [HOLD_ON_THE_PROVIDER] * 5
 
 
+def test_a_run_goes_on_to_the_next_item_after_a_failure_of_the_provider(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, MALFORMED, MALFORMED)
+    classifier = ScriptedClassifier(ClassifierError("http_503"), scores_of())
+    appended = retrying(store, classifier).retry_held(limit=10)
+    assert [(entry.item_id, entry.verdict, entry.basis) for entry in appended] == [
+        ("item-1", *HOLD_ON_THE_PROVIDER),
+        ("item-2", Verdict.ALLOW, Basis.SCORES),
+    ]
+
+
 def test_failures_of_the_provider_between_an_items_own_failures_use_no_retry(
     store: SqliteModerationStore,
 ) -> None:

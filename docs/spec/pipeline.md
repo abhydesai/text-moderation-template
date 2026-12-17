@@ -493,9 +493,10 @@ of two callers at the same moment uses two store objects on one temporary file.
 13. `retry_held` touches only held items, the oldest `limit` of them. A retry that
     succeeds moves the item to the verdict its scores give.
 14. With a policy of 2 retries, an item that fails at submit and at both retries, each
-    time with a failure of its own, has the entries hold, hold, flag, the last with the basis `CLASSIFIER_FAILURE`, and is
-    in the review queue with no scores and 3 attempts. With 0 retries, a failure at
-    submit gives that flag at once.
+    time with a failure of its own, has the entries hold, hold, flag, the last with the
+    basis `CLASSIFIER_FAILURE`, and is in the review queue with no scores and 3
+    attempts. With 0 retries, a failure of the item's own at submit gives that flag at
+    once.
 15. A `ClassifierNotSetUp` at submit gives hold with the basis `CLASSIFIER_NOT_SET_UP`.
     In `retry_held` it appends nothing and is raised. Neither uses a retry.
 16. Two `retry_held` runs at the same moment, both failing, append one entry for an
@@ -536,7 +537,8 @@ of two callers at the same moment uses two store objects on one temporary file.
     gives hold with the basis `PROVIDER_FAILURE`, in `submit` also with 0 retries. An
     item that meets such failures more often than the policy has retries stays held.
     Between an item's own failures they are not counted, so the item is flagged only
-    after its own failures have used its retries.
+    after its own failures have used its retries, and its `attempts` leave them out.
+    After such a failure a `retry_held` run goes on to the next item.
 
 ## Checked by hand against the real API
 

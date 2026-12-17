@@ -127,14 +127,15 @@ def test_a_review_item_holds_the_text_as_written_and_its_flags_fields(
 def test_an_item_that_failed_through_its_retries_is_in_the_queue_with_no_scores(
     store: SqliteModerationStore,
 ) -> None:
-    # The first answer is a refused key, which is an entry but not an attempt.
-    failures = (ClassifierNotSetUp("http_401"), MALFORMED, MALFORMED)
+    # A refused key and a failure of the provider are entries but not attempts.
+    not_attempts = (ClassifierNotSetUp("http_401"), ClassifierError("http_503"))
+    failures = (*not_attempts, MALFORMED, MALFORMED)
     pipeline = pipeline_with(store, *failures, ClassifierError("http_400"))
     pipeline.submit(item(1))
-    for _ in range(3):
+    for _ in range(4):
         pipeline.retry_held(limit=10)
     (unscored,) = records_of(store).pending_reviews(limit=10)
-    assert len(store.entries_for("item-1")) == 4
+    assert len(store.entries_for("item-1")) == 5
     assert unscored.attempts == 3
     assert unscored.scores is None
     assert unscored.reasons == ()
