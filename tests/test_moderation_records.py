@@ -135,7 +135,7 @@ def test_an_item_that_failed_through_its_retries_is_in_the_queue_with_no_scores(
     for _ in range(4):
         pipeline.retry_held(limit=10)
     (unscored,) = records_of(store).pending_reviews(limit=10)
-    assert len(store.entries_for("item-1")) == 5
+    assert len(store.entries_for("item-1")) == 6
     assert unscored.attempts == 3
     assert unscored.scores is None
     assert unscored.reasons == ()
@@ -168,8 +168,8 @@ def test_a_review_appends_one_entry_with_the_fields_of_a_review(
         note=note,
     )
     history = records_of(store).history("item-1")
-    assert len(history) == 2
-    assert history[1] == entry
+    assert len(history) == 3
+    assert history[2] == entry
     assert records_of(store).pending_reviews(limit=10) == []
 
 
@@ -202,7 +202,7 @@ def test_after_a_review_the_same_item_again_returns_the_reviews_entry_unscored(
         "item-1", "reviewer-1", Verdict.ALLOW
     )
     assert pipeline.submit(item(1)) == review
-    assert records_of(store).history("item-1") == [flag, review]
+    assert records_of(store).history("item-1")[1:] == [flag, review]
     assert len(classifier.texts) == 1
 
 
@@ -217,7 +217,7 @@ def test_an_invalid_review_is_refused_and_appends_nothing(
     submit_each(store, FLAGGED)
     with pytest.raises(InvalidReview):
         records_of(store).review("item-1", reviewer_id, verdict)
-    assert len(store.entries_for("item-1")) == 1
+    assert len(store.entries_for("item-1")) == 2
 
 
 def test_a_review_of_an_item_that_is_not_flagged_is_refused_and_appends_nothing(
@@ -228,7 +228,7 @@ def test_a_review_of_an_item_that_is_not_flagged_is_refused_and_appends_nothing(
     for item_id in ("item-1", "item-2", "item-3", "item-unknown"):
         with pytest.raises(ReviewNotPending):
             records.review(item_id, "reviewer-1", Verdict.ALLOW)
-    assert [len(store.entries_for(f"item-{n}")) for n in (1, 2, 3)] == [1, 1, 1]
+    assert [len(store.entries_for(f"item-{n}")) for n in (1, 2, 3)] == [2, 2, 2]
     assert store.entries_for("item-unknown") == []
 
 
@@ -238,7 +238,7 @@ def test_a_second_review_of_an_item_is_refused(store: SqliteModerationStore) -> 
     first = records.review("item-1", "reviewer-1", Verdict.BLOCK)
     with pytest.raises(ReviewNotPending):
         records.review("item-1", "reviewer-2", Verdict.ALLOW)
-    assert records.history("item-1")[1:] == [first]
+    assert records.history("item-1")[2:] == [first]
 
 
 class ClockThatLetsAnotherReviewGoFirst:
@@ -265,7 +265,7 @@ def test_of_two_reviews_of_one_item_at_the_same_moment_one_succeeds(
         records_of(store, now=clock).review("item-1", "reviewer-1", Verdict.ALLOW)
     other_store.close()
     assert clock.entry_of_the_other is not None
-    assert store.entries_for("item-1")[1:] == [clock.entry_of_the_other]
+    assert store.entries_for("item-1")[2:] == [clock.entry_of_the_other]
 
 
 @pytest.mark.parametrize("limit", [0, -1])

@@ -62,9 +62,12 @@ class CommandLine:
         return entry
 
     def verdicts_and_bases(self, item_id: str) -> list[tuple[str, str]]:
+        """The verdict and the basis of each entry after the item's claim."""
         _, history = self("history", item_id)
         assert isinstance(history, list)
-        return [(entry["verdict"], entry["basis"]) for entry in history]
+        claim, *later = [(entry["verdict"], entry["basis"]) for entry in history]
+        assert claim == ("hold", "claim")
+        return later
 
 
 def test_four_items_go_through_the_commands_to_their_histories(tmp_path: Path) -> None:

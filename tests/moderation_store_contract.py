@@ -5,7 +5,6 @@ name the subclass `Test...`, and override the `open_store` fixture.
 """
 
 import threading
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -17,7 +16,6 @@ from text_moderation.moderation_types import (
     ConflictingItem,
     ModerationStore,
     Reason,
-    StoreBusy,
     StoredItem,
     TextItem,
     Verdict,
@@ -87,18 +85,6 @@ def review_entry(item_id: str, verdict: Verdict, at: datetime) -> AuditEntry:
     )
 
 
-class CountingEvaluate:
-    """An `evaluate` that counts its calls and returns one entry."""
-
-    def __init__(self, entry: AuditEntry) -> None:
-        self.entry = entry
-        self.calls = 0
-
-    def __call__(self) -> AuditEntry:
-        self.calls += 1
-        return self.entry
-
-
 def submit(
     store: ModerationStore,
     item: TextItem,
@@ -108,7 +94,9 @@ def submit(
     # Only a classifier failure gives hold, so a held item gets a failure's entry.
     build_entry = failure_entry if verdict is Verdict.HOLD else scored_entry
     entry = build_entry(item.item_id, verdict, at=received_at)
-    return store.submit_once(item, received_at, lambda: entry)
+    stored, is_new = store.submit_once(item, received_at, entry)
+    assert is_new
+    return stored
 
 
 class ModerationStoreContract:
@@ -129,16 +117,16 @@ class ModerationStoreContract:
         """
         return lambda store: None
 
-    def test_a_new_item_is_stored_with_the_entry_evaluate_gives(
+    def test_a_new_item_is_stored_with_its_first_entry(
         self, open_store: OpenStore
     ) -> None:
         store = open_store()
-        evaluate = CountingEvaluate(scored_entry("item-1", Verdict.FLAG))
-        stored = store.submit_once(ITEM, START, evaluate)
-        assert stored == StoredItem(ITEM, START, evaluate.entry, entry_count=1)
-        assert evaluate.calls == 1
+        first_entry = scored_entry("item-1", Verdict.FLAG)
+        stored, is_new = store.submit_once(ITEM, START, first_entry)
+        assert stored == StoredItem(ITEM, START, first_entry, entry_count=1)
+        assert is_new is True
         assert store.find_item("item-1") == stored
-        assert store.entries_for("item-1") == [evaluate.entry]
+        assert store.entries_for("item-1") == [first_entry]
 
     def test_an_unknown_id_has_no_item_and_no_entries(
         self, open_store: OpenStore
@@ -147,15 +135,14 @@ class ModerationStoreContract:
         assert store.find_item("item-1") is None
         assert store.entries_for("item-1") == []
 
-    def test_a_known_item_is_returned_without_evaluating_and_nothing_changes(
+    def test_a_known_item_is_returned_as_not_new_and_nothing_changes(
         self, open_store: OpenStore
     ) -> None:
         store = open_store()
         stored = submit(store, ITEM, Verdict.FLAG)
-        evaluate = CountingEvaluate(scored_entry("item-1", Verdict.ALLOW))
-        again = store.submit_once(ITEM, minutes_after_start(5), evaluate)
-        assert again == stored
-        assert evaluate.calls == 0
+        another_entry = scored_entry("item-1", Verdict.ALLOW)
+        again = store.submit_once(ITEM, minutes_after_start(5), another_entry)
+        assert again == (stored, False)
         assert store.find_item("item-1") == stored
         assert store.entries_for("item-1") == [stored.latest]
 
@@ -173,24 +160,10 @@ class ModerationStoreContract:
     ) -> None:
         store = open_store()
         stored = submit(store, ITEM, Verdict.FLAG)
-        evaluate = CountingEvaluate(scored_entry("item-1", Verdict.ALLOW))
         with pytest.raises(ConflictingItem):
-            store.submit_once(different, START, evaluate)
-        assert evaluate.calls == 0
+            store.submit_once(different, START, scored_entry("item-1", Verdict.ALLOW))
         assert store.find_item("item-1") == stored
         assert store.entries_for("item-1") == [stored.latest]
-
-    def test_nothing_is_written_when_evaluate_raises(self, open_store: OpenStore) -> None:
-        store = open_store()
-
-        def evaluate() -> AuditEntry:
-            raise RuntimeError("evaluate failed")
-
-        with pytest.raises(RuntimeError, match="evaluate failed"):
-            store.submit_once(ITEM, START, evaluate)
-        assert store.find_item("item-1") is None
-        assert store.entries_for("item-1") == []
-        assert submit(store, ITEM, Verdict.ALLOW).entry_count == 1
 
     def test_an_entry_is_appended_when_the_count_is_the_expected_one(
         self, open_store: OpenStore
@@ -283,51 +256,25 @@ class ModerationStoreContract:
         self, open_store: OpenStore, close_store: Callable[[ModerationStore], None]
     ) -> None:
         both_ready = threading.Barrier(2)
-        calls: list[str] = []
-        results: list[StoredItem] = []
+        results: list[tuple[StoredItem, bool]] = []
 
-        def submit_from(caller: str) -> None:
-            def evaluate() -> AuditEntry:
-                calls.append(caller)
-                # Long enough for the other thread to reach its own `submit_once`.
-                time.sleep(0.05)
-                return scored_entry("item-1", Verdict.FLAG)
-
+        def submit_from(minutes: int) -> None:
+            # Each caller brings an entry of its own, so the stored one is told apart.
+            first_entry = scored_entry(
+                "item-1", Verdict.FLAG, minutes_after_start(minutes)
+            )
             store = open_store()
             try:
                 both_ready.wait(timeout=10)
-                results.append(store.submit_once(ITEM, START, evaluate))
+                results.append(store.submit_once(ITEM, START, first_entry))
             finally:
                 close_store(store)
 
-        threads = [threading.Thread(target=submit_from, args=(c,)) for c in "ab"]
+        threads = [threading.Thread(target=submit_from, args=(m,)) for m in (1, 2)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join(timeout=30)
-        assert len(calls) == 1
-        assert len(results) == 2
-        assert results[0] == results[1]
-        assert open_store().entries_for("item-1") == [results[0].latest]
-
-    def test_a_writer_that_waits_past_the_limit_gets_store_busy(
-        self, open_store: OpenStore
-    ) -> None:
-        store = open_store()
-        waiting = open_store(wait_seconds=0.05)
-        other = TextItem("item-2", "other text", "author-1", "context-1")
-        stored = submit(store, other, Verdict.FLAG)
-        review = review_entry("item-2", Verdict.ALLOW, minutes_after_start(1))
-
-        # `evaluate` runs while `store` holds the write lock.
-        def evaluate() -> AuditEntry:
-            with pytest.raises(StoreBusy):
-                submit(waiting, ITEM, Verdict.ALLOW)
-            with pytest.raises(StoreBusy):
-                waiting.append_entry(review, expected_entries=1)
-            return scored_entry("item-1", Verdict.FLAG)
-
-        store.submit_once(ITEM, START, evaluate)
-        assert store.find_item("item-1") is not None
-        assert store.find_item("item-2") == stored
-        assert waiting.append_entry(review, expected_entries=1) is True
+        assert sorted(is_new for _, is_new in results) == [False, True]
+        assert results[0][0] == results[1][0]
+        assert open_store().entries_for("item-1") == [results[0][0].latest]

@@ -50,12 +50,29 @@ class ModerationPipeline:
         self._now = now
 
     def submit(self, item: TextItem) -> AuditEntry:
-        """Return the item's current entry, scoring the item only if its id is new."""
+        """Return the item's current entry, scoring the item only if its id is new.
+
+        A new id is claimed first, as a held item, and the classifier is called after
+        the store has released its write lock. A claim whose verdict is never appended,
+        because the process ended or the store was busy, stays held for `retry_held`.
+        """
         for field in ("item_id", "author_id", "context_id"):
             if not getattr(item, field):
                 raise InvalidItem(f"`{field}` is empty")
-        stored = self._store.submit_once(item, self._now(), lambda: self._evaluate(item))
-        return stored.latest
+        normalised = self._normalise(item.text)
+        if not normalised:
+            raise InvalidItem("the text is empty after normalising")
+        received_at = self._now()
+        claim = self._claim_entry(item.item_id, received_at)
+        stored, is_new = self._store.submit_once(item, received_at, claim)
+        if not is_new:
+            return stored.latest
+        entry = self._first_verdict(item.item_id, normalised)
+        if self._store.append_entry(entry, expected_entries=1):
+            return entry
+        # A `retry_held` run took the claim and appended its entry first.
+        current = self._store.find_item(item.item_id)
+        return entry if current is None else current.latest
 
     def retry_held(self, limit: int) -> list[AuditEntry]:
         """Score the oldest `limit` held items again and return the entries appended.
@@ -72,18 +89,15 @@ class ModerationPipeline:
                 appended.append(entry)
         return appended
 
-    def _evaluate(self, item: TextItem) -> AuditEntry:
-        normalised = self._normalise(item.text)
-        if not normalised:
-            raise InvalidItem("the text is empty after normalising")
+    def _first_verdict(self, item_id: str, normalised: str) -> AuditEntry:
         try:
-            return self._scored_entry(item.item_id, normalised)
+            return self._scored_entry(item_id, normalised)
         except ClassifierNotSetUp as error:
             return self._failure_entry(
-                item.item_id, Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, error.reason
+                item_id, Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, error.reason
             )
         except ClassifierError as error:
-            return self._failure_entry_for(item.item_id, error.reason, at_retry=False)
+            return self._failure_entry_for(item_id, error.reason, at_retry=False)
 
     def _retry(self, item: TextItem) -> AuditEntry:
         try:
@@ -150,8 +164,8 @@ class ModerationPipeline:
             return self._failure_entry(
                 item_id, Verdict.HOLD, Basis.PROVIDER_FAILURE, failure
             )
-        # A new item has no earlier entry. An entry of a provider's failure has a basis
-        # of its own, so it is not counted.
+        # A new item has no earlier failure. A claim and a provider's failure each have
+        # a basis of their own, so neither is counted.
         earlier = self._store.entries_for(item_id) if at_retry else []
         earlier_failures = sum(
             entry.basis is Basis.CLASSIFIER_FAILURE for entry in earlier
@@ -160,12 +174,25 @@ class ModerationPipeline:
         verdict = Verdict.HOLD if has_a_retry_left else Verdict.FLAG
         return self._failure_entry(item_id, verdict, Basis.CLASSIFIER_FAILURE, failure)
 
+    def _claim_entry(self, item_id: str, at: datetime) -> AuditEntry:
+        return self._unscored_entry(item_id, at, Verdict.HOLD, Basis.CLAIM, None)
+
     def _failure_entry(
         self, item_id: str, verdict: Verdict, basis: Basis, failure: str
     ) -> AuditEntry:
+        return self._unscored_entry(item_id, self._now(), verdict, basis, failure)
+
+    def _unscored_entry(
+        self,
+        item_id: str,
+        at: datetime,
+        verdict: Verdict,
+        basis: Basis,
+        failure: str | None,
+    ) -> AuditEntry:
         return AuditEntry(
             item_id=item_id,
-            at=self._now(),
+            at=at,
             verdict=verdict,
             basis=basis,
             reasons=(),

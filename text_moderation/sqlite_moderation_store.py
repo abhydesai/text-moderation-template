@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
@@ -90,20 +90,16 @@ class SqliteModerationStore:
         self._connection.close()
 
     def submit_once(
-        self,
-        item: TextItem,
-        received_at: datetime,
-        evaluate: Callable[[], AuditEntry],
-    ) -> StoredItem:
-        """Store a new item with the entry `evaluate` gives, or return the known one."""
+        self, item: TextItem, received_at: datetime, first_entry: AuditEntry
+    ) -> tuple[StoredItem, bool]:
+        """Store a new item with `first_entry`, or return the known one."""
         received_at_text = _time_to_text(received_at)
         with self._write_lock():
             known = self.find_item(item.item_id)
             if known is not None:
                 if known.item != item:
                     raise ConflictingItem(item.item_id)
-                return known
-            entry = evaluate()
+                return known, False
             self._connection.execute(
                 "INSERT INTO items VALUES (?, ?, ?, ?, ?, ?, 1)",
                 (
@@ -112,11 +108,11 @@ class SqliteModerationStore:
                     item.author_id,
                     item.context_id,
                     received_at_text,
-                    entry.verdict,
+                    first_entry.verdict,
                 ),
             )
-            self._insert_entry(entry)
-            return StoredItem(item, received_at, entry, entry_count=1)
+            self._insert_entry(first_entry)
+            return StoredItem(item, received_at, first_entry, entry_count=1), True
 
     def find_item(self, item_id: str) -> StoredItem | None:
         """Return the stored item with this id, or `None`."""

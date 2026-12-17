@@ -97,6 +97,10 @@ def entry_with(verdict: Verdict, basis: Basis, **fields: object) -> AuditEntry:
     return replace(entry, **fields)
 
 
+# The first entry of every item: the claim of its id, written before it is scored.
+CLAIM = entry_with(Verdict.HOLD, Basis.CLAIM)
+
+
 @pytest.mark.parametrize(
     ("scores", "verdict", "reasons"),
     [
@@ -120,7 +124,7 @@ def test_valid_scores_give_the_policys_verdict_in_one_entry_with_every_score(
         scores=scores.by_category,
         model_reported="scripted-1-reported",
     )
-    assert store.entries_for("item-1") == [entry]
+    assert store.entries_for("item-1") == [CLAIM, entry]
 
 
 def test_the_same_item_twice_returns_the_same_entry_and_is_scored_once(
@@ -131,7 +135,7 @@ def test_the_same_item_twice_returns_the_same_entry_and_is_scored_once(
     first = pipeline.submit(ITEM)
     assert pipeline.submit(ITEM) == first
     assert classifier.texts == ["some text"]
-    assert store.entries_for("item-1") == [first]
+    assert store.entries_for("item-1") == [CLAIM, first]
 
 
 @pytest.mark.parametrize(
@@ -154,7 +158,7 @@ def test_a_known_id_with_different_content_is_a_conflict_and_is_not_scored(
         pipeline.submit(different)
     assert classifier.texts == ["some text"]
     assert store.find_item("item-1") == stored
-    assert store.entries_for("item-1") == [first]
+    assert store.entries_for("item-1") == [CLAIM, first]
 
 
 def test_the_classifier_gets_the_normalised_text_and_the_store_the_text_as_written(
@@ -234,7 +238,7 @@ def test_a_classifier_failure_gives_hold_with_a_failure_code_and_no_message(
 ) -> None:
     entry = pipeline_with(store, ScriptedClassifier(raised)).submit(ITEM)
     assert entry == entry_with(Verdict.HOLD, Basis.CLASSIFIER_FAILURE, failure=code)
-    assert store.entries_for("item-1") == [entry]
+    assert store.entries_for("item-1") == [CLAIM, entry]
 
 
 @pytest.mark.parametrize(
@@ -278,7 +282,7 @@ def test_with_no_retries_a_failure_at_submit_is_flagged_as_unscored_at_once(
     assert entry == entry_with(
         Verdict.FLAG, Basis.CLASSIFIER_FAILURE, failure="malformed_response"
     )
-    assert store.entries_for("item-1") == [entry]
+    assert store.entries_for("item-1") == [CLAIM, entry]
 
 
 @pytest.mark.parametrize("code", ["timeout", "unreachable", "http_429", "http_503"])
@@ -288,7 +292,7 @@ def test_a_failure_of_the_provider_at_submit_gives_hold_with_no_retries_left_to_
     classifier = ScriptedClassifier(ClassifierError(code))
     entry = pipeline_with(store, classifier, replace(POLICY, retries=0)).submit(ITEM)
     assert entry == entry_with(Verdict.HOLD, Basis.PROVIDER_FAILURE, failure=code)
-    assert store.entries_for("item-1") == [entry]
+    assert store.entries_for("item-1") == [CLAIM, entry]
 
 
 @pytest.mark.parametrize("retries", [0, 2])
@@ -301,7 +305,7 @@ def test_a_classifier_that_is_not_set_up_gives_hold_whatever_the_retries(
     assert entry == entry_with(
         Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, failure="http_401"
     )
-    assert store.entries_for("item-1") == [entry]
+    assert store.entries_for("item-1") == [CLAIM, entry]
 
 
 @pytest.mark.parametrize(
