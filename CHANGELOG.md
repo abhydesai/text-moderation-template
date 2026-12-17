@@ -12,6 +12,8 @@ the same day adds a number, as in `2026-12-04.1`.
   breaks first as the pipeline grows, the sign of it, and where each fix attaches.
 - A code of conduct, a contributing guide, a security policy, issue forms and a pull
   request template, from agent-repo-template 2026-12-06.1.
+- `docs/SPEC.md` says that what an application does on flag and hold is the adopter's
+  choice, and that a caller learns a later verdict from the item's history.
 
 ## 2026-12-05.1
 

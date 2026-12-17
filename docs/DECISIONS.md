@@ -165,3 +165,17 @@ built.
 - Rejected or not built: an email or forwarding address for reports, since the maintainer
   is one person; the Contributor Covenant, whose promise to investigate every report one
   person cannot keep.
+
+### 2026-12-17: what an application does on flag and hold is the adopter's choice
+
+- Why: the project delivers nothing, and the application acts on the verdict. The spec
+  said that flag and hold both withhold the text, which for a chat makes an outage of
+  the classifier an outage of the chat.
+- Rejected or not built: the spec saying that flag and hold withhold the text.
+
+### 2026-12-17: a caller learns a later verdict from the item's history
+
+- Why: `ModerationRecords.history` and the `history` command already read an item's
+  entries by its id without the write lock, and the last entry is the current verdict.
+  The spec named only submitting the whole item again.
+- Rejected or not built: a new read that returns the current verdict alone.
