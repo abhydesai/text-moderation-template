@@ -1,4 +1,4 @@
-"""`retry_held`: rules 13 to 16, and rules 20 and 23 for a retry."""
+"""`retry_held`: rules 13 to 16 and 29, and rules 20 and 23 for a retry."""
 
 import traceback
 from collections.abc import Iterator
@@ -27,7 +27,8 @@ from text_moderation.sqlite_moderation_store import SqliteModerationStore
 
 START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 RETRIED_AT = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
-TIMEOUT = ClassifierError("timeout")
+# A failure of the item's own, which uses a retry.
+MALFORMED = ClassifierError("malformed_response")
 POLICY = Policy(
     version="policy-1",
     owner="an owner",
@@ -82,12 +83,15 @@ def verdicts_and_bases(
 HOLD_AFTER_A_FAILURE = (Verdict.HOLD, Basis.CLASSIFIER_FAILURE)
 FLAG_AFTER_A_FAILURE = (Verdict.FLAG, Basis.CLASSIFIER_FAILURE)
 HOLD_NOT_SET_UP = (Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP)
+HOLD_ON_THE_PROVIDER = (Verdict.HOLD, Basis.PROVIDER_FAILURE)
 
 
 def test_only_the_oldest_held_items_up_to_the_limit_are_scored_again(
     store: SqliteModerationStore,
 ) -> None:
-    submit_each(store, scores_of(), TIMEOUT, scores_of(insult=0.7), TIMEOUT, TIMEOUT)
+    submit_each(
+        store, scores_of(), MALFORMED, scores_of(insult=0.7), MALFORMED, MALFORMED
+    )
     classifier = ScriptedClassifier(scores_of(), scores_of(insult=0.95))
     appended = retrying(store, classifier).retry_held(limit=2)
     assert [(entry.item_id, entry.verdict) for entry in appended] == [
@@ -102,7 +106,7 @@ def test_only_the_oldest_held_items_up_to_the_limit_are_scored_again(
 def test_a_retry_that_succeeds_appends_one_entry_under_the_active_policy(
     store: SqliteModerationStore,
 ) -> None:
-    pipeline = ModerationPipeline(ScriptedClassifier(TIMEOUT), POLICY, store)
+    pipeline = ModerationPipeline(ScriptedClassifier(MALFORMED), POLICY, store)
     pipeline.submit(item(1, text="  some\u200b   text\n"))
     classifier = ScriptedClassifier(scores_of(insult=0.2, spam=0.3))
     # Under `POLICY` these scores give flag. The active policy blocks spam at 0.3.
@@ -136,8 +140,8 @@ def test_a_retry_that_succeeds_appends_one_entry_under_the_active_policy(
 def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
     store: SqliteModerationStore,
 ) -> None:
-    submit_each(store, TIMEOUT)
-    classifier = ScriptedClassifier(ClassifierError("http_500"), TIMEOUT)
+    submit_each(store, MALFORMED)
+    classifier = ScriptedClassifier(ClassifierError("http_400"), MALFORMED)
     pipeline = retrying(store, classifier)
     first_retry = pipeline.retry_held(limit=10)
     second_retry = pipeline.retry_held(limit=10)
@@ -147,7 +151,7 @@ def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
         FLAG_AFTER_A_FAILURE,
     ]
     assert store.entries_for("item-1")[1:] == first_retry + second_retry
-    assert first_retry[0].failure == "http_500"
+    assert first_retry[0].failure == "http_400"
     unscored = second_retry[0]
     assert unscored == AuditEntry(
         item_id="item-1",
@@ -160,7 +164,7 @@ def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
         model_asked="scripted-1",
         model_reported=None,
         policy_version="policy-1",
-        failure="timeout",
+        failure="malformed_response",
         reviewer_id=None,
         note=None,
     )
@@ -171,7 +175,7 @@ def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
 def test_a_classifier_that_is_not_set_up_ends_the_run_and_appends_nothing(
     store: SqliteModerationStore,
 ) -> None:
-    submit_each(store, TIMEOUT, TIMEOUT, TIMEOUT)
+    submit_each(store, MALFORMED, MALFORMED, MALFORMED)
     classifier = ScriptedClassifier(scores_of(), ClassifierNotSetUp("http_401"))
     with pytest.raises(ClassifierNotSetUp, match="http_401"):
         retrying(store, classifier).retry_held(limit=10)
@@ -184,7 +188,7 @@ def test_a_classifier_that_is_not_set_up_ends_the_run_and_appends_nothing(
 def test_the_error_that_ends_a_run_shows_no_message_from_the_classifier(
     store: SqliteModerationStore,
 ) -> None:
-    submit_each(store, TIMEOUT)
+    submit_each(store, MALFORMED)
     classifier = ScriptedClassifier(ClassifierNotSetUp("refused for: some text"))
     with pytest.raises(ClassifierNotSetUp) as raised:
         retrying(store, classifier).retry_held(limit=10)
@@ -198,7 +202,7 @@ def test_a_classifier_that_is_not_set_up_uses_none_of_an_items_retries(
     store: SqliteModerationStore,
 ) -> None:
     submit_each(store, ClassifierNotSetUp("http_401"))
-    classifier = ScriptedClassifier(ClassifierNotSetUp("http_403"), *[TIMEOUT] * 3)
+    classifier = ScriptedClassifier(ClassifierNotSetUp("http_403"), *[MALFORMED] * 3)
     pipeline = retrying(store, classifier)
     with pytest.raises(ClassifierNotSetUp):
         pipeline.retry_held(limit=10)
@@ -208,6 +212,36 @@ def test_a_classifier_that_is_not_set_up_uses_none_of_an_items_retries(
         HOLD_NOT_SET_UP,
         HOLD_AFTER_A_FAILURE,
         HOLD_AFTER_A_FAILURE,
+        FLAG_AFTER_A_FAILURE,
+    ]
+
+
+@pytest.mark.parametrize("code", ["timeout", "unreachable", "http_429", "http_503"])
+def test_an_item_stays_held_through_more_failures_of_the_provider_than_it_has_retries(
+    store: SqliteModerationStore, code: str
+) -> None:
+    provider_failure = ClassifierError(code)
+    submit_each(store, provider_failure)
+    pipeline = retrying(store, ScriptedClassifier(*[provider_failure] * 4))
+    for _ in range(4):
+        (appended,) = pipeline.retry_held(limit=10)
+        assert appended.failure == code
+    assert verdicts_and_bases(store, "item-1") == [HOLD_ON_THE_PROVIDER] * 5
+
+
+def test_failures_of_the_provider_between_an_items_own_failures_use_no_retry(
+    store: SqliteModerationStore,
+) -> None:
+    submit_each(store, MALFORMED)
+    answers = (ClassifierError("timeout"), MALFORMED, ClassifierError("http_500"))
+    pipeline = retrying(store, ScriptedClassifier(*answers, MALFORMED))
+    for _ in range(4):
+        pipeline.retry_held(limit=10)
+    assert verdicts_and_bases(store, "item-1") == [
+        HOLD_AFTER_A_FAILURE,
+        HOLD_ON_THE_PROVIDER,
+        HOLD_AFTER_A_FAILURE,
+        HOLD_ON_THE_PROVIDER,
         FLAG_AFTER_A_FAILURE,
     ]
 
@@ -228,10 +262,10 @@ class ClassifierThatLetsAnotherRunGoFirst(ScriptedClassifier):
 def test_two_runs_at_the_same_moment_that_both_fail_append_one_entry_for_an_item(
     store: SqliteModerationStore, database_path: str
 ) -> None:
-    submit_each(store, TIMEOUT)
+    submit_each(store, MALFORMED)
     other_store = SqliteModerationStore(database_path)
-    other = retrying(other_store, ScriptedClassifier(TIMEOUT))
-    classifier = ClassifierThatLetsAnotherRunGoFirst(other, TIMEOUT)
+    other = retrying(other_store, ScriptedClassifier(MALFORMED))
+    classifier = ClassifierThatLetsAnotherRunGoFirst(other, MALFORMED)
     appended = retrying(store, classifier).retry_held(limit=10)
     other_store.close()
     assert appended == []
@@ -241,7 +275,7 @@ def test_two_runs_at_the_same_moment_that_both_fail_append_one_entry_for_an_item
 
 @pytest.mark.parametrize("limit", [0, -1])
 def test_a_limit_below_one_is_refused(store: SqliteModerationStore, limit: int) -> None:
-    submit_each(store, TIMEOUT)
+    submit_each(store, MALFORMED)
     classifier = ScriptedClassifier()
     with pytest.raises(ValueError, match="limit"):
         retrying(store, classifier).retry_held(limit=limit)

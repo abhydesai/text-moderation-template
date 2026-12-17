@@ -27,6 +27,8 @@ _CLASSIFIER_CODE = re.compile(
     r"timeout|unreachable|http_\d{3}|malformed_response|missing_key"
     r"|category_mismatch|invalid_score"
 )
+# The codes of a failure of the provider as a whole, which is not a fault of the item.
+_PROVIDER_FAILURE_CODE = re.compile(r"timeout|unreachable|http_429|http_5\d\d")
 
 
 class ModerationPipeline:
@@ -81,7 +83,7 @@ class ModerationPipeline:
                 item.item_id, Verdict.HOLD, Basis.CLASSIFIER_NOT_SET_UP, error.reason
             )
         except ClassifierError as error:
-            return self._failed_attempt_entry(item.item_id, 0, error.reason)
+            return self._failure_entry_for(item.item_id, error.reason, earlier=[])
 
     def _retry(self, item: TextItem) -> AuditEntry:
         try:
@@ -89,13 +91,8 @@ class ModerationPipeline:
         except ClassifierNotSetUp:
             raise
         except ClassifierError as error:
-            earlier_failures = sum(
-                entry.basis is Basis.CLASSIFIER_FAILURE
-                for entry in self._store.entries_for(item.item_id)
-            )
-            return self._failed_attempt_entry(
-                item.item_id, earlier_failures, error.reason
-            )
+            earlier = self._store.entries_for(item.item_id)
+            return self._failure_entry_for(item.item_id, error.reason, earlier)
 
     def _scored_entry(self, item_id: str, normalised: str) -> AuditEntry:
         scores = self._valid_scores(normalised)
@@ -145,10 +142,19 @@ class ModerationPipeline:
             raise ClassifierError("invalid_score")
         return scores
 
-    def _failed_attempt_entry(
-        self, item_id: str, earlier_failures: int, failure: str
+    def _failure_entry_for(
+        self, item_id: str, failure: str, earlier: list[AuditEntry]
     ) -> AuditEntry:
-        """Hold while the item has a retry left, counting this failure. Flag after."""
+        """Hold on a failure of the provider, which uses no retry. On any other, hold
+        while the item has a retry left, counting this failure, and flag after."""
+        if _PROVIDER_FAILURE_CODE.fullmatch(failure):
+            return self._failure_entry(
+                item_id, Verdict.HOLD, Basis.PROVIDER_FAILURE, failure
+            )
+        # An entry of a provider's failure has a basis of its own, so it is not counted.
+        earlier_failures = sum(
+            entry.basis is Basis.CLASSIFIER_FAILURE for entry in earlier
+        )
         has_a_retry_left = earlier_failures + 1 <= self._policy.retries
         verdict = Verdict.HOLD if has_a_retry_left else Verdict.FLAG
         return self._failure_entry(item_id, verdict, Basis.CLASSIFIER_FAILURE, failure)

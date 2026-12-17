@@ -51,7 +51,7 @@ None.
 
 ## Notes for the next session
 
-Nothing is built yet. Start at step 1. `docs/work/provider-failures-use-no-retry.md`
-changes the same count of retries in `moderation_pipeline.py`, so the two are built
-one after the other. How the claim's entry is told apart, such as a basis of its own,
+Nothing is built yet. Start at step 1. The count of retries in
+`moderation_pipeline.py` counts only entries with the basis `CLASSIFIER_FAILURE`; an
+entry of a provider's failure has the basis `PROVIDER_FAILURE` and is left out. How the claim's entry is told apart, such as a basis of its own,
 is settled in step 1.

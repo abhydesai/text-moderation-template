@@ -63,7 +63,7 @@ def failure_entry(item_id: str, verdict: Verdict, at: datetime = START) -> Audit
         model_asked="scripted-1",
         model_reported=None,
         policy_version="1",
-        failure="timeout",
+        failure="malformed_response",
         reviewer_id=None,
         note=None,
     )

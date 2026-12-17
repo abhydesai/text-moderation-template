@@ -23,7 +23,8 @@ leaves out and where each would attach.
 - **Each item once.** An item is submitted by its id. The same id again returns its
   verdict without scoring it, and the same id with other text is refused.
 - **Hold and retry.** When the classifier fails, the item is held and scored again
-  later. After the last retry it is flagged as unscored.
+  later. After the last retry it is flagged as unscored. A failure of the provider as
+  a whole, such as a timeout, uses no retry.
 - **A review queue.** Flagged items wait for a person, who allows or blocks each one.
 - **An audit log** of every verdict, retry and review, which is only added to.
 - **An evaluation** of a policy on a labelled set, from saved scores.
@@ -104,8 +105,10 @@ A score at or above a block threshold blocks the text; otherwise a score at or a
 flag threshold sends it to a reviewer; otherwise it is allowed.
 
 When the classifier fails, the text is held and scored again later. After the retries
-the policy gives, it goes to a reviewer without scores. Text that could not be scored is
-never allowed without a reviewer's verdict.
+the policy gives, it goes to a reviewer without scores. A timeout, a failed connection,
+a rate limit and a 5xx status use no retry, so an outage of the provider sends no item
+to a reviewer. Text that could not be scored is never allowed without a reviewer's
+verdict.
 
 An evaluation command counts, on a labelled set, the harmful text a policy's thresholds
 miss and the harmless text they catch.
@@ -169,7 +172,6 @@ take by hand:
 | `docs/spec/thresholds-and-evaluation.md` | Who sets the thresholds, the example policy and the evaluation command |
 | `docs/DECISIONS.md` | What was chosen and what was turned down |
 | `docs/TECH_STACK.md` | The main technology choices |
-| `docs/work/provider-failures-use-no-retry.md` | The work in progress: a failure of the provider leaves an item held and uses no retry |
 | `docs/work/call-the-classifier-outside-the-write-lock.md` | The work in progress: an id is claimed first, and the classifier is called with no lock held |
 | `text_moderation/` | The library and the command line. "Modules" in `docs/spec/pipeline.md` lists each module |
 | `tests/` | The tests, with the scripted classifier and the tests of the store's contract |

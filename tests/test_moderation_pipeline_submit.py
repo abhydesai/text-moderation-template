@@ -1,4 +1,4 @@
-"""`submit`: rules 1, 3, 5, 6, 9, 10, 12, 14, 15, 20, 23 and 28, for a submission."""
+"""`submit`: rules 1, 3, 5, 6, 9, 10, 12, 14, 15, 20, 23, 28 and 29, for a submission."""
 
 import math
 import socket
@@ -213,16 +213,16 @@ def test_an_invalid_item_is_refused_and_is_neither_stored_nor_scored(
 @pytest.mark.parametrize(
     ("raised", "code"),
     [
-        (ClassifierError("timeout"), "timeout"),
-        (ClassifierError("http_500"), "http_500"),
+        (ClassifierError("malformed_response"), "malformed_response"),
+        (ClassifierError("http_400"), "http_400"),
         (ValueError("could not score: some text"), "unexpected_ValueError"),
         (ClassifierError("could not score: some text"), "unexpected_ClassifierError"),
         (ClassifierError("unexpected_text"), "unexpected_ClassifierError"),
         (ErrorWithTwoArguments("some text", 3), "unexpected_ErrorWithTwoArguments"),
     ],
     ids=[
-        "a timeout",
-        "a status",
+        "a response that cannot be read",
+        "a status that is not the provider's failure",
         "another exception",
         "a reason that is not a code",
         "a reason with the prefix of a code",
@@ -273,9 +273,21 @@ def test_scores_that_cannot_be_used_are_a_failure_with_their_code(
 def test_with_no_retries_a_failure_at_submit_is_flagged_as_unscored_at_once(
     store: SqliteModerationStore,
 ) -> None:
-    classifier = ScriptedClassifier(ClassifierError("timeout"))
+    classifier = ScriptedClassifier(ClassifierError("malformed_response"))
     entry = pipeline_with(store, classifier, replace(POLICY, retries=0)).submit(ITEM)
-    assert entry == entry_with(Verdict.FLAG, Basis.CLASSIFIER_FAILURE, failure="timeout")
+    assert entry == entry_with(
+        Verdict.FLAG, Basis.CLASSIFIER_FAILURE, failure="malformed_response"
+    )
+    assert store.entries_for("item-1") == [entry]
+
+
+@pytest.mark.parametrize("code", ["timeout", "unreachable", "http_429", "http_503"])
+def test_a_failure_of_the_provider_at_submit_gives_hold_with_no_retries_left_to_use(
+    store: SqliteModerationStore, code: str
+) -> None:
+    classifier = ScriptedClassifier(ClassifierError(code))
+    entry = pipeline_with(store, classifier, replace(POLICY, retries=0)).submit(ITEM)
+    assert entry == entry_with(Verdict.HOLD, Basis.PROVIDER_FAILURE, failure=code)
     assert store.entries_for("item-1") == [entry]
 
 

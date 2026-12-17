@@ -8,6 +8,10 @@ the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
 
+- A failure of the provider (a timeout, no connection, `http_429` or a 5xx status)
+  leaves an item held and uses none of its retries. Its audit entry has the new basis
+  `provider_failure`, so a reader of the audit log that lists the bases needs the new
+  value. A store written for the `ModerationStore` interface needs no change.
 - An "At scale" section in `docs/SPEC.md`, with a short one in the README: what
   breaks first as the pipeline grows, the sign of it, and where each fix attaches.
 - A code of conduct, a contributing guide, a security policy, issue forms and a pull

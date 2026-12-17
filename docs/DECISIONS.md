@@ -179,3 +179,17 @@ built.
   entries by its id without the write lock, and the last entry is the current verdict.
   The spec named only submitting the whole item again.
 - Rejected or not built: a new read that returns the current verdict alone.
+
+### 2026-12-17: a failure of the provider uses no retry
+
+- Why: a timeout, a failed connection, a rate limit and a 5xx status are not faults of
+  the item. Counted as retries, two runs of `retry_held` during an outage used up every
+  held item's retries and sent the backlog to reviewers with no scores.
+- The provider's failures are the codes `timeout`, `unreachable`, `http_429` and any
+  5xx status. Their entry is hold with a basis of its own, `PROVIDER_FAILURE`, which
+  the count of retries and a review item's `attempts` leave out. An item stays held
+  for as long as such failures last, with no limit.
+- This widens the 2026-12-05 entry "a failure that is not the item's uses no retry",
+  which covers a key the provider refuses. That case is as it was: the run stops.
+- Rejected or not built: a limit on how long an item stays held, and a wait between
+  retries.

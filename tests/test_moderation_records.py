@@ -30,7 +30,8 @@ from text_moderation.sqlite_moderation_store import SqliteModerationStore
 
 START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 REVIEWED_AT = datetime(2026, 1, 3, 12, 0, tzinfo=UTC)
-TIMEOUT = ClassifierError("timeout")
+# A failure of the item's own, which uses a retry.
+MALFORMED = ClassifierError("malformed_response")
 FLAGGED = scores_of(insult=0.7)
 POLICY = Policy(
     version="policy-1",
@@ -87,7 +88,7 @@ def test_the_queue_holds_the_oldest_flagged_items_up_to_the_limit_and_no_others(
     store: SqliteModerationStore,
 ) -> None:
     submit_each(
-        store, FLAGGED, scores_of(), scores_of(insult=0.95), TIMEOUT, FLAGGED, FLAGGED
+        store, FLAGGED, scores_of(), scores_of(insult=0.95), MALFORMED, FLAGGED, FLAGGED
     )
     records = records_of(store)
     records.review("item-1", "reviewer-1", Verdict.ALLOW)
@@ -127,8 +128,8 @@ def test_an_item_that_failed_through_its_retries_is_in_the_queue_with_no_scores(
     store: SqliteModerationStore,
 ) -> None:
     # The first answer is a refused key, which is an entry but not an attempt.
-    failures = (ClassifierNotSetUp("http_401"), TIMEOUT, TIMEOUT)
-    pipeline = pipeline_with(store, *failures, ClassifierError("http_500"))
+    failures = (ClassifierNotSetUp("http_401"), MALFORMED, MALFORMED)
+    pipeline = pipeline_with(store, *failures, ClassifierError("http_400"))
     pipeline.submit(item(1))
     for _ in range(3):
         pipeline.retry_held(limit=10)
@@ -137,7 +138,7 @@ def test_an_item_that_failed_through_its_retries_is_in_the_queue_with_no_scores(
     assert unscored.attempts == 3
     assert unscored.scores is None
     assert unscored.reasons == ()
-    assert unscored.failure == "http_500"
+    assert unscored.failure == "http_400"
     assert unscored.flagged_at == store.entries_for("item-1")[-1].at
 
 
@@ -174,7 +175,7 @@ def test_a_review_appends_one_entry_with_the_fields_of_a_review(
 def test_a_review_copies_the_policy_version_of_the_flag_not_of_the_first_entry(
     store: SqliteModerationStore,
 ) -> None:
-    pipeline_with(store, TIMEOUT, policy=replace(POLICY, version="policy-0")).submit(
+    pipeline_with(store, MALFORMED, policy=replace(POLICY, version="policy-0")).submit(
         item(1)
     )
     pipeline_with(store, FLAGGED).retry_held(limit=10)
@@ -221,7 +222,7 @@ def test_an_invalid_review_is_refused_and_appends_nothing(
 def test_a_review_of_an_item_that_is_not_flagged_is_refused_and_appends_nothing(
     store: SqliteModerationStore,
 ) -> None:
-    submit_each(store, scores_of(), scores_of(insult=0.95), TIMEOUT)
+    submit_each(store, scores_of(), scores_of(insult=0.95), MALFORMED)
     records = records_of(store)
     for item_id in ("item-1", "item-2", "item-3", "item-unknown"):
         with pytest.raises(ReviewNotPending):

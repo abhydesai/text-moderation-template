@@ -89,9 +89,11 @@ The path of one item through `submit`:
    A known id with any of the three different is refused as a conflict.
 2. The normaliser produces the scored text. Text that is empty after normalising is
    refused.
-3. The classifier scores the normalised text. If it fails, times out or returns scores
-   that do not match the policy's categories, the verdict is hold while the item has a
-   retry left, and flag, as unscored, when it has none.
+3. The classifier scores the normalised text. If it fails or returns scores that do
+   not match the policy's categories, the verdict is hold while the item has a retry
+   left, and flag, as unscored, when it has none. A failure of the provider as a whole
+   (a timeout, no connection, a rate limit or a 5xx status) gives hold and uses no
+   retry.
 4. Otherwise the policy decides: a score at or above a category's block threshold gives
    block; if none, a score at or above a flag threshold gives flag; if none, allow.
 5. The store writes the item and its first audit entry together, and the verdict is
@@ -106,9 +108,10 @@ Three more operations work on stored items:
 
 - `retry_held` scores the oldest held items again. An item that fails again stays held
   until it has used the retries the policy gives. After the last failed retry it is
-  flagged as unscored, so a reviewer decides it. A failure that is not the item's, such
-  as a key the provider refuses, uses no retry: the item stays held and the run stops
-  with an error.
+  flagged as unscored, so a reviewer decides it. A failure that is not the item's uses
+  no retry. After a failure of the provider as a whole the item stays held and the run
+  goes on. After a key the provider refuses the item stays held and the run stops with
+  an error.
 - The review queue is the set of items whose current verdict is flag, oldest first.
   There is no separate queue to write to, so a flagged item cannot miss it.
 - `review` records a reviewer's allow or block for a flagged item. It can be done once.
@@ -191,8 +194,8 @@ comes with growth, in the order it comes, and the fix in this design.
 | Submissions wait for one another | Items per second, summed over every process that submits | `submit` takes longer, up to the store's 30-second wait, then is refused with `StoreBusy` and nothing is written. `review` and `retry-held` wait behind the same lock | A store that locks the item's id, not the whole file, while the item is scored, so one id is still scored once | A new implementation of `ModerationStore`, checked by the store's contract tests, made in `command_line.py` in place of `SqliteModerationStore` |
 | One slow classifier call holds every writer behind it | Processes that submit at the same time, while the provider answers slowly | `StoreBusy` from `submit` in bursts when the provider is slow. The client's 10-second limit applies to each wait for data, not to the whole call | A limit on the whole call, shorter than the store's 30-second wait | Inside the OpenAI classifier, where `build_openai_client` sets the 10-second limit |
 | Callers that wait for a later verdict take the write lock | Held and flagged items, and the callers that submit them again to learn the later verdict | Submissions of known ids, which call no classifier, wait behind new ones and can get `StoreBusy` | The caller reads the item's history instead. Its last entry is the current verdict | `ModerationRecords.history`, or the `history` command, which does not take the write lock. No change in the project |
-| Calls over the provider's rate limit fail | Classifier calls per second from every process on one key, retries included | Entries with the failure `http_429`. Items are held, then flagged as unscored after their retries | A rate limit and backoff inside the classifier. On the SQLite store a wait inside `score` holds the write lock, so this follows the store in the first row | A new implementation of `Classifier` that wraps `OpenAIModerationClassifier` |
-| Held items outgrow `retry-held` run by hand | Items per second, times the length of a classifier outage | Held items wait longer for a verdict, and each `retry-held --limit` run returns as many entries as its limit. No count of held items is built | A timer that calls `retry_held`, one run at a time: two runs at once take the same oldest items, and the later run's appends are refused after its classifier calls. A count of held items | A scheduler outside the project that calls `ModerationPipeline.retry_held`. The count is a reader of the audit log |
+| Calls over the provider's rate limit fail | Classifier calls per second from every process on one key, retries included | Entries with the failure `http_429`. Items stay held and use no retry | A rate limit and backoff inside the classifier. On the SQLite store a wait inside `score` holds the write lock, so this follows the store in the first row | A new implementation of `Classifier` that wraps `OpenAIModerationClassifier` |
+| Held items outgrow `retry-held` run by hand | Items per second, times the length of a classifier outage | Held items wait longer for a verdict, and each `retry-held --limit` run returns as many entries as its limit. While the outage lasts, each run appends one more hold entry to every item it takes, and takes the same oldest items again. No count of held items is built | A timer that calls `retry_held`, one run at a time: two runs at once take the same oldest items, and the later run's appends are refused after its classifier calls. A count of held items | A scheduler outside the project that calls `ModerationPipeline.retry_held`. The count is a reader of the audit log |
 | Flagged items arrive faster than reviewers decide them | Items per second, times the share flagged | The oldest `flagged_at` in `queue` falls further behind | The policy owner sets each `flag_at` from `evaluate` on a labelled sample of the application's own text, within what the reviewers can read, and a `block_at` where a block with no human look is acceptable | The policy and the labelled set: new files, no code |
 | Reviewers decide the same items | Reviewers working the queue at the same time | Every reviewer's `queue` lists the same oldest items, and `review` refuses with `ReviewNotPending` an item another reviewer decided first | Assigning items to reviewers. The queue stays a query over the flagged items | The review queue: `ModerationRecords.pending_reviews` and `ModerationStore.list_by_verdict`, a change to both |
 | Text in another language is scored wrongly | Languages | No error. The normaliser deletes a joiner some scripts use inside words, and one policy scores every language. It shows in `evaluate` on a labelled sample in that language, and in the share of flags reviewers allow | A normaliser, a policy and a labelled set per language, and a classifier where the model does not cover it. `retry_held` scores every held item with its pipeline's policy, so each language has its own pipeline and store | The `normalise` argument of `ModerationPipeline`, the policy, the labelled set and the classifier: new implementations of swap points. `TextItem` has no language, so the choice of pipeline is a change in `command_line.py` or the application |
