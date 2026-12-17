@@ -16,7 +16,8 @@ from text_moderation.moderation_types import (
 )
 
 EXAMPLE_POLICY = Path(__file__).parent.parent / "policy.example.toml"
-TIMEOUT = ClassifierError("timeout")
+# A failure of the item's own, which uses a retry.
+MALFORMED = ClassifierError("malformed_response")
 SCRIPTED_POLICY = """
 version = "policy-1"
 owner = "an owner"
@@ -67,7 +68,12 @@ class CommandLine:
 
 
 def test_four_items_go_through_the_commands_to_their_histories(tmp_path: Path) -> None:
-    answers = (scores_of(), scores_of(insult=0.7), scores_of(insult=0.95), *[TIMEOUT] * 3)
+    answers = (
+        scores_of(),
+        scores_of(insult=0.7),
+        scores_of(insult=0.95),
+        *[MALFORMED] * 3,
+    )
     command_line = CommandLine(tmp_path, *answers)
     for item_id in ("allowed", "flagged", "blocked", "unscored"):
         command_line.submit(item_id)
@@ -89,7 +95,7 @@ def test_four_items_go_through_the_commands_to_their_histories(tmp_path: Path) -
     assert queue[0]["text"] == "some text"
     assert queue[0]["scores"] == {"insult": 0.7, "spam": 0.0, "threat": 0.0}
     assert queue[1]["scores"] is None
-    assert queue[1]["failure"] == "timeout"
+    assert queue[1]["failure"] == "malformed_response"
 
     review = ("--reviewer", "reviewer-1", "--verdict")
     assert command_line("review", "flagged", *review, "allow")[0] == 0
@@ -193,7 +199,7 @@ REFUSALS = {
 def test_a_refusal_is_printed_as_an_error_and_the_command_returns_1(
     tmp_path: Path, argv: tuple[str, ...], error: str
 ) -> None:
-    answers = (scores_of(insult=0.7), TIMEOUT, ClassifierNotSetUp("http_401"))
+    answers = (scores_of(insult=0.7), MALFORMED, ClassifierNotSetUp("http_401"))
     command_line = CommandLine(tmp_path, *answers)
     command_line.submit("item-1")
     command_line.submit("item-held")
@@ -347,7 +353,7 @@ def test_a_candidate_threshold_that_is_not_from_0_to_1_is_a_wrong_argument(
 
 
 UNSAVED = {
-    "the classifier fails on an item": TIMEOUT,
+    "the classifier fails on an item": MALFORMED,
     "an item's scores lack a category of the policy": Scores({"insult": 0.1}, "a-model"),
 }
 

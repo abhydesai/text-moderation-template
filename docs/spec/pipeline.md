@@ -27,7 +27,8 @@ its saved scores. A scripted classifier for the tests lives under `tests/`.
 
 ```python
 class Verdict(StrEnum):    # ALLOW, FLAG, BLOCK, HOLD
-class Basis(StrEnum):      # SCORES, CLASSIFIER_FAILURE, CLASSIFIER_NOT_SET_UP, REVIEW
+class Basis(StrEnum):      # SCORES, CLASSIFIER_FAILURE, PROVIDER_FAILURE,
+                           # CLASSIFIER_NOT_SET_UP, REVIEW
 
 @dataclass(frozen=True)
 class TextItem:
@@ -113,7 +114,7 @@ class StoreBusy(Exception)
 
 What an audit entry holds, by its basis:
 
-| Field | `SCORES` | `CLASSIFIER_FAILURE` | `CLASSIFIER_NOT_SET_UP` | `REVIEW` |
+| Field | `SCORES` | `CLASSIFIER_FAILURE` | `PROVIDER_FAILURE` and `CLASSIFIER_NOT_SET_UP` | `REVIEW` |
 |---|---|---|---|---|
 | `verdict` | allow, flag or block | hold or flag | hold | allow or block |
 | `reasons` | the categories that reached the verdict's threshold, ordered by category; empty for allow | empty | empty | empty |
@@ -129,7 +130,7 @@ An entry with verdict `FLAG` and basis `CLASSIFIER_FAILURE` is an unscored item:
 its retries and waits for a reviewer.
 
 `attempts` is the number of an item's entries with the basis `SCORES` or
-`CLASSIFIER_FAILURE`.
+`CLASSIFIER_FAILURE`. An entry with the basis `PROVIDER_FAILURE` is not an attempt.
 
 The failure codes are a closed set: `timeout`, `unreachable`, `http_<status>`,
 `malformed_response`, `missing_key`, `category_mismatch`, `invalid_score` and
@@ -296,13 +297,19 @@ policy's (`category_mismatch`), or a score that is not a finite number from 0 to
   `malformed_response`, `missing_key`, `category_mismatch` and `invalid_score`. A
   `ClassifierError` with any other `reason` is stored as `unexpected_<its class name>`,
   so that a reason which quotes the text is not kept.
+- A failure of the provider: the codes `timeout`, `unreachable`, `http_429` and
+  `http_5xx` for any 5xx status. It is not a fault of the item. In `submit` and in
+  `retry_held` the entry is hold with the basis `PROVIDER_FAILURE`, and it never
+  counts as a retry. An item stays held for as long as such failures last, with no
+  limit.
 - Any other failure: count the item's entries with the basis `CLASSIFIER_FAILURE`,
   including the one about to be written. If the count is at most `policy.retries`, the
   item has a retry left and the entry is hold. Otherwise the entry is flag. Both have
   the basis `CLASSIFIER_FAILURE`.
 
-With 2 retries: the first failure is hold, the first failed retry is hold, the second
-failed retry is flag. With 0 retries the first failure is flag.
+With 2 retries and failures that are the item's own: the first failure is hold, the
+first failed retry is hold, the second failed retry is flag. With 0 retries the first
+such failure is flag.
 
 ### Retry
 
@@ -485,10 +492,11 @@ of two callers at the same moment uses two store objects on one temporary file.
     model or set of categories differs from the classifier's.
 13. `retry_held` touches only held items, the oldest `limit` of them. A retry that
     succeeds moves the item to the verdict its scores give.
-14. With a policy of 2 retries, an item that fails at submit and at both retries has
-    the entries hold, hold, flag, the last with the basis `CLASSIFIER_FAILURE`, and is
-    in the review queue with no scores and 3 attempts. With 0 retries, a failure at
-    submit gives that flag at once.
+14. With a policy of 2 retries, an item that fails at submit and at both retries, each
+    time with a failure of its own, has the entries hold, hold, flag, the last with the
+    basis `CLASSIFIER_FAILURE`, and is in the review queue with no scores and 3
+    attempts. With 0 retries, a failure of the item's own at submit gives that flag at
+    once.
 15. A `ClassifierNotSetUp` at submit gives hold with the basis `CLASSIFIER_NOT_SET_UP`.
     In `retry_held` it appends nothing and is raised. Neither uses a retry.
 16. Two `retry_held` runs at the same moment, both failing, append one entry for an
@@ -525,6 +533,12 @@ of two callers at the same moment uses two store objects on one temporary file.
     `score-labelled-set` sends the classifier the normalised text.
 28. The tests open no network connection: a fixture makes any connection, and any
     lookup of a host name, fail the test.
+29. A failure of the provider (`timeout`, `unreachable`, `http_429` or a 5xx status)
+    gives hold with the basis `PROVIDER_FAILURE`, in `submit` also with 0 retries. An
+    item that meets such failures more often than the policy has retries stays held.
+    Between an item's own failures they are not counted, so the item is flagged only
+    after its own failures have used its retries, and its `attempts` leave them out.
+    After such a failure a `retry_held` run goes on to the next item.
 
 ## Checked by hand against the real API
 

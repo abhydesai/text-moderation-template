@@ -21,6 +21,7 @@ class Basis(StrEnum):
 
     SCORES = "scores"
     CLASSIFIER_FAILURE = "classifier_failure"
+    PROVIDER_FAILURE = "provider_failure"
     CLASSIFIER_NOT_SET_UP = "classifier_not_set_up"
     REVIEW = "review"
 
