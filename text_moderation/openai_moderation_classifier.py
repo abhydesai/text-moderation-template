@@ -34,7 +34,7 @@ def build_openai_client(api_key: str, http_client: httpx2.Client | None = None) 
     """Make the SDK client with retries off and a time limit, or refuse an empty key.
 
     Retries are the pipeline's. The SDK's defaults would retry and wait far longer
-    while the store's write lock is held. The SDK applies the limit to connecting, to
+    before the item gets a verdict. The SDK applies the limit to connecting, to
     sending and to each wait for data, not to the call as a whole.
 
     Left out on purpose: the SDK reads `OPENAI_BASE_URL` from the environment and

@@ -126,8 +126,9 @@ What an audit entry holds, by its basis:
 | `reviewer_id` | `None` | `None` | `None` | set |
 | `note` | `None` | `None` | `None` | the reviewer's note, or `None` |
 
-An entry with the basis `CLAIM` is the first entry of every item, written when its id
-is claimed and before it is scored. It has the fields of the `PROVIDER_FAILURE` column,
+An entry with the basis `CLAIM` is the first entry of every item the pipeline claims,
+written before the item is scored. An item stored before the claim was built has
+none. It has the fields of the `PROVIDER_FAILURE` column,
 except that `failure` is `None` and `at` is the item's `received_at`.
 
 An entry with verdict `FLAG` and basis `CLASSIFIER_FAILURE` is an unscored item: it used
@@ -275,8 +276,10 @@ while the classifier is down.
 
 1. An empty `item_id`, `author_id` or `context_id` raises `InvalidItem` before the store
    is touched.
-2. The text is normalised, and text that is empty after normalising raises
-   `InvalidItem`, also before the store is touched.
+2. The text is normalised. For an id the store does not hold, text that is empty
+   after normalising raises `InvalidItem` before anything is written. The id is
+   looked up with `find_item`, which takes no lock. A known id goes on to step 3
+   whatever its text, so other text for it is a conflict.
 3. The id is claimed with `submit_once`: the first entry is hold with the basis
    `CLAIM`, and `received_at` and the entry's `at` are the time before the store is
    called. A known id returns its current entry and nothing else happens, so a second
@@ -560,7 +563,9 @@ of two callers at the same moment uses two store objects on one temporary file.
 31. A claim whose verdict was never appended stays held with the one entry, and
     `retry_held` scores it.
 32. A submission whose claim a `retry_held` run scored first appends nothing and
-    returns that run's entry.
+    returns that run's entry. A submission whose verdict meets `StoreBusy` raises it
+    and leaves the claim, which `retry_held` scores.
+33. A known id with text that is empty after normalising raises `ConflictingItem`.
 
 ## Checked by hand against the real API
 

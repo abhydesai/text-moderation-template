@@ -59,8 +59,11 @@ class ModerationPipeline:
         for field in ("item_id", "author_id", "context_id"):
             if not getattr(item, field):
                 raise InvalidItem(f"`{field}` is empty")
+        # A known id is answered or refused by the store below, whatever its text
+        # normalises to. This read takes no lock.
+        is_known = self._store.find_item(item.item_id) is not None
         normalised = self._normalise(item.text)
-        if not normalised:
+        if not normalised and not is_known:
             raise InvalidItem("the text is empty after normalising")
         received_at = self._now()
         claim = self._claim_entry(item.item_id, received_at)
@@ -72,7 +75,8 @@ class ModerationPipeline:
             return entry
         # A `retry_held` run took the claim and appended its entry first.
         current = self._store.find_item(item.item_id)
-        return entry if current is None else current.latest
+        assert current is not None, "a claimed item is never deleted"
+        return current.latest
 
     def retry_held(self, limit: int) -> list[AuditEntry]:
         """Score the oldest `limit` held items again and return the entries appended.

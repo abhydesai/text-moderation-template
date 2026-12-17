@@ -193,6 +193,18 @@ def test_an_item_is_received_before_it_is_scored_and_its_entry_is_timed_after(
     assert stored.received_at < classifier.scored_at < entry.at
 
 
+def test_a_known_id_with_text_that_is_empty_after_normalising_is_a_conflict(
+    store: SqliteModerationStore,
+) -> None:
+    classifier = ScriptedClassifier(scores_of())
+    pipeline = pipeline_with(store, classifier)
+    first = pipeline.submit(ITEM)
+    with pytest.raises(ConflictingItem):
+        pipeline.submit(replace(ITEM, text=" \u200b\n"))
+    assert classifier.texts == ["some text"]
+    assert store.entries_for("item-1") == [CLAIM, first]
+
+
 @pytest.mark.parametrize(
     "invalid",
     [

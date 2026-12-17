@@ -1,5 +1,6 @@
 """`submit` claims an id and calls the classifier with no lock held: rules 30 to 32."""
 
+import sqlite3
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from text_moderation.moderation_types import (
     CategoryThresholds,
     Policy,
     Scores,
+    StoreBusy,
     TextItem,
     Verdict,
 )
@@ -135,6 +137,37 @@ def test_a_claim_left_with_no_verdict_stays_held_and_retry_held_scores_it(
 
     assert (flag.verdict, flag.basis) == (Verdict.FLAG, Basis.SCORES)
     assert store.entries_for("item-1") == [claim, flag]
+
+
+class ClassifierThatLeavesTheStoreBusy(ScriptedClassifier):
+    """Before it answers, another connection takes the store's write lock."""
+
+    def __init__(self, database_path: str, *answers: Scores | Exception) -> None:
+        super().__init__(*answers)
+        self.writer = sqlite3.connect(database_path, isolation_level=None)
+
+    def score(self, text: str) -> Scores:
+        self.writer.execute("BEGIN IMMEDIATE")
+        return super().score(text)
+
+
+def test_a_claim_whose_verdict_meets_a_busy_store_stays_held_for_retry_held(
+    database_path: str,
+) -> None:
+    store = SqliteModerationStore(database_path, wait_seconds=0.05)
+    classifier = ClassifierThatLeavesTheStoreBusy(database_path, scores_of(insult=0.95))
+    with pytest.raises(StoreBusy):
+        pipeline_with(store, classifier).submit(ITEM)
+    classifier.writer.execute("ROLLBACK")
+    classifier.writer.close()
+    (claim,) = store.entries_for("item-1")
+    assert (claim.verdict, claim.basis) == HOLD_AS_CLAIMED
+
+    retrying = pipeline_with(store, ScriptedClassifier(scores_of(insult=0.7)))
+    (flag,) = retrying.retry_held(limit=10)
+    store.close()
+
+    assert (flag.verdict, flag.basis) == (Verdict.FLAG, Basis.SCORES)
 
 
 class ClassifierThatLetsARetryRunGoFirst(ScriptedClassifier):

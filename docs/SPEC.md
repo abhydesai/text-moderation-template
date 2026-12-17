@@ -27,7 +27,7 @@ text with its id and gets one of four verdicts back:
 | allow | The text can be delivered |
 | flag | A human reviewer decides allow or block |
 | block | The text is not to be delivered |
-| hold | The classifier failed, and the text is scored again later |
+| hold | The text has no scores yet: it is being scored, or the classifier failed and the text is scored again later |
 
 Flag and hold are not final. Whether the application withholds the text until the
 later verdict or delivers it meanwhile is the adopter's choice. Withholding keeps
@@ -84,8 +84,8 @@ imports the library; a person uses the command line to run the same operations b
 
 The path of one item through `submit`:
 
-1. The normaliser produces the scored text. Text that is empty after normalising is
-   refused.
+1. The normaliser produces the scored text. Text of a new id that is empty after
+   normalising is refused.
 2. The pipeline claims the id: in one short transaction the store writes a new item
    with a first entry of hold. A known id with the same text, author and context
    returns its current verdict, and nothing else happens, so a second submission while
