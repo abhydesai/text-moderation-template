@@ -27,7 +27,7 @@ text with its id and gets one of four verdicts back:
 | allow | The text can be delivered |
 | flag | A human reviewer decides allow or block |
 | block | The text is not to be delivered |
-| hold | The classifier failed, and the text is scored again later |
+| hold | The text has no scores yet: it is being scored, or the classifier failed and the text is scored again later |
 
 Flag and hold are not final. Whether the application withholds the text until the
 later verdict or delivers it meanwhile is the adopter's choice. Withholding keeps
@@ -84,20 +84,23 @@ imports the library; a person uses the command line to run the same operations b
 
 The path of one item through `submit`:
 
-1. The pipeline takes the store's write lock and looks the id up. A known id with the
-   same text, author and context returns its current verdict, and nothing else happens.
-   A known id with any of the three different is refused as a conflict.
-2. The normaliser produces the scored text. Text that is empty after normalising is
-   refused.
-3. The classifier scores the normalised text. If it fails or returns scores that do
+1. The normaliser produces the scored text. Text of a new id that is empty after
+   normalising is refused.
+2. The pipeline claims the id: in one short transaction the store writes a new item
+   with a first entry of hold. A known id with the same text, author and context
+   returns its current verdict, and nothing else happens, so a second submission while
+   the first is being scored gets hold. A known id with any of the three different is
+   refused as a conflict.
+3. The classifier scores the normalised text, with no lock of the store held. If it
+   fails or returns scores that do
    not match the policy's categories, the verdict is hold while the item has a retry
    left, and flag, as unscored, when it has none. A failure of the provider as a whole
    (a timeout, no connection, a rate limit or a 5xx status) gives hold and uses no
    retry.
 4. Otherwise the policy decides: a score at or above a category's block threshold gives
    block; if none, a score at or above a flag threshold gives flag; if none, allow.
-5. The store writes the item and its first audit entry together, and the verdict is
-   returned.
+5. The verdict is appended to the item as its second audit entry and returned. A
+   claim whose process ends before that stays held, and `retry_held` scores it.
 
 A caller that got hold or flag learns the later verdict by reading the item's history
 by its id, with `ModerationRecords.history` or the `history` command. The last entry is
@@ -184,29 +187,27 @@ item, the failure and the number of attempts take the place of the scores.
 
 ## At scale: what breaks first, and where the fix attaches
 
-The store is one SQLite file. The classifier is called while the store's write lock is
-held, so one item is submitted at a time in every process that uses the file. A held
-item is scored again only when someone runs `retry-held`. Each row below is a break that
-comes with growth, in the order it comes, and the fix in this design.
+The store is one SQLite file with one writer at a time. Its write lock is held only
+for the write of a claim, a verdict or a review, and no classifier call runs inside it.
+A held item is scored again only when someone runs `retry-held`. Each row below is a
+break that comes with growth, in the order it comes, and the fix in this design.
 
 | What breaks | What grows | The sign | The fix | Where it attaches |
 |---|---|---|---|---|
-| Submissions wait for one another | Items per second, summed over every process that submits | `submit` takes longer, up to the store's 30-second wait, then is refused with `StoreBusy` and nothing is written. `review` and `retry-held` wait behind the same lock | A store that locks the item's id, not the whole file, while the item is scored, so one id is still scored once | A new implementation of `ModerationStore`, checked by the store's contract tests, made in `command_line.py` in place of `SqliteModerationStore` |
-| One slow classifier call holds every writer behind it | Processes that submit at the same time, while the provider answers slowly | `StoreBusy` from `submit` in bursts when the provider is slow. The client's 10-second limit applies to each wait for data, not to the whole call | A limit on the whole call, shorter than the store's 30-second wait | Inside the OpenAI classifier, where `build_openai_client` sets the 10-second limit |
-| Callers that wait for a later verdict take the write lock | Held and flagged items, and the callers that submit them again to learn the later verdict | Submissions of known ids, which call no classifier, wait behind new ones and can get `StoreBusy` | The caller reads the item's history instead. Its last entry is the current verdict | `ModerationRecords.history`, or the `history` command, which does not take the write lock. No change in the project |
-| Calls over the provider's rate limit fail | Classifier calls per second from every process on one key, retries included | Entries with the failure `http_429`. Items stay held and use no retry | A rate limit and backoff inside the classifier. On the SQLite store a wait inside `score` holds the write lock, so this follows the store in the first row | A new implementation of `Classifier` that wraps `OpenAIModerationClassifier` |
+| Calls over the provider's rate limit fail | Classifier calls per second from every process on one key, retries included | Entries with the failure `http_429`. Items stay held and use no retry | A rate limit and backoff inside the classifier | A new implementation of `Classifier` that wraps `OpenAIModerationClassifier` |
 | Held items outgrow `retry-held` run by hand | Items per second, times the length of a classifier outage | Held items wait longer for a verdict, and each `retry-held --limit` run returns as many entries as its limit. While the outage lasts, each run appends one more hold entry to every item it takes, and takes the same oldest items again. No count of held items is built | A timer that calls `retry_held`, one run at a time: two runs at once take the same oldest items, and the later run's appends are refused after its classifier calls. A count of held items | A scheduler outside the project that calls `ModerationPipeline.retry_held`. The count is a reader of the audit log |
+| A `retry-held` run takes items whose first classifier call is still running | Submissions in flight while `retry-held` runs | Two classifier calls for one item. The `submit` whose append is refused returns the retry run's entry | A claim that says when it was made, and a `retry_held` that leaves out claims younger than the classifier's time limit | `ModerationPipeline.retry_held` and `ModerationStore.list_by_verdict`, a change to both |
+| Writes wait for one another | Writes per second, summed over every process: two per new item, one per retry and per review | `StoreBusy` from `submit`, `retry-held` or `review` after the store's 30-second wait. A `submit` refused at its second write leaves the item held | A store with more than one writer at a time | A new implementation of `ModerationStore`, checked by the store's contract tests, made in `command_line.py` in place of `SqliteModerationStore` |
 | Flagged items arrive faster than reviewers decide them | Items per second, times the share flagged | The oldest `flagged_at` in `queue` falls further behind | The policy owner sets each `flag_at` from `evaluate` on a labelled sample of the application's own text, within what the reviewers can read, and a `block_at` where a block with no human look is acceptable | The policy and the labelled set: new files, no code |
 | Reviewers decide the same items | Reviewers working the queue at the same time | Every reviewer's `queue` lists the same oldest items, and `review` refuses with `ReviewNotPending` an item another reviewer decided first | Assigning items to reviewers. The queue stays a query over the flagged items | The review queue: `ModerationRecords.pending_reviews` and `ModerationStore.list_by_verdict`, a change to both |
 | Text in another language is scored wrongly | Languages | No error. The normaliser deletes a joiner some scripts use inside words, and one policy scores every language. It shows in `evaluate` on a labelled sample in that language, and in the share of flags reviewers allow | A normaliser, a policy and a labelled set per language, and a classifier where the model does not cover it. `retry_held` scores every held item with its pipeline's policy, so each language has its own pipeline and store | The `normalise` argument of `ModerationPipeline`, the policy, the labelled set and the classifier: new implementations of swap points. `TextItem` has no language, so the choice of pipeline is a change in `command_line.py` or the application |
 | The file keeps every text | Items stored, over time | The file grows with each item's text, and nothing removes one | A job that erases old text from the item table, keeping a hash of it: `submit_once` compares the text as written, and would refuse a later submission of the same item with `ConflictingItem`. Audit entries hold no text and stay as they are | The store's item table: a new store method, since `ModerationStore` has no erase, and a job that calls it |
 
-The first break is the write lock in the first row: it comes once submissions from more
-than one process overlap, and the second row comes with it when the provider is slow.
-The fixes that change code around the swap points, rather than being a new
-implementation of one, are the timer for held items, assigning items to reviewers, the
-choice of pipeline by language and the job that erases text. Reading the history in
-place of submitting again needs no change in the project.
+The first break is the provider's rate limit: submissions do not wait for one
+another's classifier calls. The fixes that change code around the swap points, rather
+than being a new implementation of one, are the timer for held items, the age of a
+claim in `retry_held`, assigning items to reviewers, the choice of pipeline by language
+and the job that erases text.
 
 ## Areas
 

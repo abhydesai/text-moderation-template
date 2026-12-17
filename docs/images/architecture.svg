@@ -6,7 +6,8 @@
     pipeline and gets a verdict back: allow, flag, block or hold. Inside the pipeline
     the normaliser produces the text that is scored, the classifier gets a score per
     category from OpenAI's Moderation API, and the policy decides the verdict. The
-    store, outside the pipeline, writes the item with an audit entry. Held items are
+    store, outside the pipeline, writes the item with a first audit entry of hold
+    before the item is scored, and the verdict as a second entry after. Held items are
     scored again, and after the last failed retry they are flagged as unscored. The
     records, a separate part that uses only the store, give the review queue, which is the set of
     items now flagged, a review and a history. A reviewer decides allow or block
@@ -68,7 +69,8 @@
   <rect class="swap" x="845" y="150" width="150" height="84" rx="6"/>
   <text class="name" x="920" y="176">Store</text>
   <text class="what" x="920" y="195">items, audit entries</text>
-  <text class="function mono" x="920" y="216">submit_once</text>
+  <text class="function mono" x="920" y="211">submit_once,</text>
+  <text class="function mono" x="920" y="226">append_entry</text>
 
   <line class="flow" x1="430" y1="192" x2="458" y2="192" marker-end="url(#arrow)"/>
   <line class="flow" x1="610" y1="192" x2="638" y2="192" marker-end="url(#arrow)"/>

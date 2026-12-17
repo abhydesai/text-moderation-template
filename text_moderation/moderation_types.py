@@ -1,6 +1,6 @@
 """The data types, the classifier and store interfaces, and the errors."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -19,6 +19,7 @@ class Verdict(StrEnum):
 class Basis(StrEnum):
     """What an audit entry's verdict rests on."""
 
+    CLAIM = "claim"
     SCORES = "scores"
     CLASSIFIER_FAILURE = "classifier_failure"
     PROVIDER_FAILURE = "provider_failure"
@@ -177,15 +178,13 @@ class ModerationStore(Protocol):
     """Holds each item and its audit entries. No entry is changed or deleted."""
 
     def submit_once(
-        self,
-        item: TextItem,
-        received_at: datetime,
-        evaluate: Callable[[], AuditEntry],
-    ) -> StoredItem:
-        """Store a new item with the entry `evaluate` gives, or return the known one.
+        self, item: TextItem, received_at: datetime, first_entry: AuditEntry
+    ) -> tuple[StoredItem, bool]:
+        """Store a new item with `first_entry`, or return the known one.
 
-        `evaluate` runs only for a new id. A known id is returned only when its text,
-        author and context are the same; otherwise `ConflictingItem` is raised.
+        The second value says whether this call stored the item. A known id is
+        returned only when its text, author and context are the same; otherwise
+        `ConflictingItem` is raised.
         """
         ...
 

@@ -77,7 +77,10 @@ def retrying(
 def verdicts_and_bases(
     store: SqliteModerationStore, item_id: str
 ) -> list[tuple[Verdict, Basis]]:
-    return [(entry.verdict, entry.basis) for entry in store.entries_for(item_id)]
+    """The verdict and the basis of each entry after the item's claim."""
+    claim, *later = store.entries_for(item_id)
+    assert (claim.verdict, claim.basis) == (Verdict.HOLD, Basis.CLAIM)
+    return [(entry.verdict, entry.basis) for entry in later]
 
 
 HOLD_AFTER_A_FAILURE = (Verdict.HOLD, Basis.CLASSIFIER_FAILURE)
@@ -98,7 +101,7 @@ def test_only_the_oldest_held_items_up_to_the_limit_are_scored_again(
         ("item-2", Verdict.ALLOW),
         ("item-4", Verdict.BLOCK),
     ]
-    assert [len(store.entries_for(f"item-{n}")) for n in range(1, 6)] == [1, 2, 1, 2, 1]
+    assert [len(store.entries_for(f"item-{n}")) for n in range(1, 6)] == [2, 3, 2, 3, 2]
     held = store.list_by_verdict(Verdict.HOLD, limit=10)
     assert [stored.item.item_id for stored in held] == ["item-5"]
 
@@ -134,7 +137,7 @@ def test_a_retry_that_succeeds_appends_one_entry_under_the_active_policy(
     stored = store.find_item("item-1")
     assert stored is not None
     assert stored.latest == appended[0]
-    assert store.entries_for("item-1")[1:] == appended
+    assert store.entries_for("item-1")[2:] == appended
 
 
 def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
@@ -150,7 +153,7 @@ def test_with_two_retries_three_failures_give_hold_hold_and_an_unscored_flag(
         HOLD_AFTER_A_FAILURE,
         FLAG_AFTER_A_FAILURE,
     ]
-    assert store.entries_for("item-1")[1:] == first_retry + second_retry
+    assert store.entries_for("item-1")[2:] == first_retry + second_retry
     assert first_retry[0].failure == "http_400"
     unscored = second_retry[0]
     assert unscored == AuditEntry(
@@ -180,7 +183,7 @@ def test_a_classifier_that_is_not_set_up_ends_the_run_and_appends_nothing(
     with pytest.raises(ClassifierNotSetUp, match="http_401"):
         retrying(store, classifier).retry_held(limit=10)
     assert len(classifier.texts) == 2
-    assert [len(store.entries_for(f"item-{n}")) for n in (1, 2, 3)] == [2, 1, 1]
+    assert [len(store.entries_for(f"item-{n}")) for n in (1, 2, 3)] == [3, 2, 2]
     held = store.list_by_verdict(Verdict.HOLD, limit=10)
     assert [stored.item.item_id for stored in held] == ["item-2", "item-3"]
 
@@ -281,7 +284,7 @@ def test_two_runs_at_the_same_moment_that_both_fail_append_one_entry_for_an_item
     appended = retrying(store, classifier).retry_held(limit=10)
     other_store.close()
     assert appended == []
-    assert store.entries_for("item-1")[1:] == classifier.appended_by_the_other
+    assert store.entries_for("item-1")[2:] == classifier.appended_by_the_other
     assert verdicts_and_bases(store, "item-1") == [HOLD_AFTER_A_FAILURE] * 2
 
 

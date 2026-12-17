@@ -11,7 +11,6 @@ import pytest
 from tests.moderation_store_contract import (
     ITEM,
     START,
-    CountingEvaluate,
     ModerationStoreContract,
     OpenStore,
     minutes_after_start,
@@ -19,7 +18,12 @@ from tests.moderation_store_contract import (
     scored_entry,
     submit,
 )
-from text_moderation.moderation_types import ModerationStore, Verdict
+from text_moderation.moderation_types import (
+    ModerationStore,
+    StoreBusy,
+    TextItem,
+    Verdict,
+)
 from text_moderation.sqlite_moderation_store import SqliteModerationStore
 
 
@@ -116,14 +120,40 @@ def test_a_time_with_no_timezone_is_refused_and_nothing_is_written(
     store: SqliteModerationStore,
 ) -> None:
     no_timezone = datetime(2026, 1, 1, 12, 0)
-    evaluate = CountingEvaluate(scored_entry("item-1", Verdict.FLAG))
+    first_entry = scored_entry("item-1", Verdict.FLAG)
     with pytest.raises(ValueError, match="timezone"):
-        store.submit_once(ITEM, no_timezone, evaluate)
+        store.submit_once(ITEM, no_timezone, first_entry)
+    with pytest.raises(ValueError, match="timezone"):
+        store.submit_once(ITEM, START, scored_entry("item-1", Verdict.FLAG, no_timezone))
+    assert store.find_item("item-1") is None
+    assert store.entries_for("item-1") == []
     stored = submit(store, ITEM, Verdict.FLAG)
     with pytest.raises(ValueError, match="timezone"):
-        store.submit_once(ITEM, no_timezone, evaluate)
-    assert evaluate.calls == 0
+        store.submit_once(ITEM, no_timezone, first_entry)
     with pytest.raises(ValueError, match="timezone"):
         store.append_entry(scored_entry("item-1", Verdict.ALLOW, no_timezone), 1)
     assert store.find_item("item-1") == stored
     assert stored.received_at == START
+
+
+def test_a_writer_that_waits_past_the_limit_gets_store_busy(database_path: str) -> None:
+    store = SqliteModerationStore(database_path)
+    waiting = SqliteModerationStore(database_path, wait_seconds=0.05)
+    other = TextItem("item-2", "other text", "author-1", "context-1")
+    stored = submit(store, other, Verdict.FLAG)
+    review = review_entry("item-2", Verdict.ALLOW, minutes_after_start(1))
+    # Another connection holds the write lock, as a writer in the middle of a write.
+    writer = sqlite3.connect(database_path, isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    with pytest.raises(StoreBusy):
+        waiting.submit_once(ITEM, START, scored_entry("item-1", Verdict.ALLOW))
+    with pytest.raises(StoreBusy):
+        waiting.append_entry(review, expected_entries=1)
+    # A read does not wait for the write lock.
+    assert waiting.find_item("item-2") == stored
+    writer.execute("ROLLBACK")
+    writer.close()
+    assert waiting.find_item("item-1") is None
+    assert waiting.append_entry(review, expected_entries=1) is True
+    store.close()
+    waiting.close()

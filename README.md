@@ -21,7 +21,8 @@ leaves out and where each would attach.
 - **A policy file.** The thresholds per category are in one file, checked at start
   against the classifier's model and categories.
 - **Each item once.** An item is submitted by its id. The same id again returns its
-  verdict without scoring it, and the same id with other text is refused.
+  verdict without scoring it, and the same id with other text is refused. While an
+  item is being scored its verdict is hold.
 - **Hold and retry.** When the classifier fails, the item is held and scored again
   later. After the last retry it is flagged as unscored. A failure of the provider as
   a whole, such as a timeout, uses no retry.
@@ -135,11 +136,11 @@ with where each would attach in the
 
 ## At scale
 
-The store is one SQLite file, and the classifier is called while its write lock is held,
-so one item is submitted at a time. The first break comes once submissions from more
-than one process overlap: each waits for the call before it, and after 30 seconds is
-refused with `StoreBusy`. The breaks that follow, as items, reviewers and languages
-grow, are listed in order with their fix and where it attaches in
+The store is one SQLite file. An item's id is claimed in a short write, and the
+classifier is called with no lock held, so submissions, reviews and reads do not wait
+for a classifier call. The first break is the provider's rate limit. The breaks that
+follow, as items, reviewers and languages grow, are listed in order with their fix and
+where it attaches in
 ["At scale" in `docs/SPEC.md`](docs/SPEC.md#at-scale-what-breaks-first-and-where-the-fix-attaches).
 
 ## Make it your own
@@ -172,7 +173,6 @@ take by hand:
 | `docs/spec/thresholds-and-evaluation.md` | Who sets the thresholds, the example policy and the evaluation command |
 | `docs/DECISIONS.md` | What was chosen and what was turned down |
 | `docs/TECH_STACK.md` | The main technology choices |
-| `docs/work/call-the-classifier-outside-the-write-lock.md` | The work in progress: an id is claimed first, and the classifier is called with no lock held |
 | `text_moderation/` | The library and the command line. "Modules" in `docs/spec/pipeline.md` lists each module |
 | `tests/` | The tests, with the scripted classifier and the tests of the store's contract |
 | `policy.example.toml` | The example policy |

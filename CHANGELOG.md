@@ -8,6 +8,13 @@ the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
 
+- `submit` claims a new id in a short write and calls the classifier with no lock of
+  the store held, so a slow classifier call no longer makes other submissions and
+  reviews wait. The history of an item submitted from this version on starts with a
+  hold entry of the new basis `claim`, and an item stored earlier has none. A second
+  submission while the first is being scored gets that hold. A store written for the `ModerationStore` interface changes `submit_once`: it takes
+  the first entry in place of the `evaluate` callback and returns the stored item
+  with whether the call stored it.
 - A failure of the provider (a timeout, no connection, `http_429` or a 5xx status)
   leaves an item held and uses none of its retries. Its audit entry has the new basis
   `provider_failure`, so a reader of the audit log that lists the bases needs the new
