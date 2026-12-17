@@ -22,10 +22,3 @@ fix or a change that someone raised and that may or may not be done.
 ```
 
 ## List
-
-### 2026-12-17: an item's id is claimed in a short transaction, and the classifier is called outside the store's write lock
-
-- Why: with the classifier called inside the lock, one slow call makes every other
-  submission and every review wait, and the callback is part of the store's interface,
-  so another store inherits it. This would replace the 2026-12-05 entry "the classifier
-  is called inside the store's write transaction" in `docs/DECISIONS.md`.
