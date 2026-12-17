@@ -16,6 +16,7 @@ last step deletes it and this section.
   choice.
 - Before proposing a new approach or feature, search `docs/DECISIONS.md` for an earlier
   decision on it.
+- When planning new work, read `docs/PROPOSED.md` for proposals the work covers.
 - If the work needs a spec or will take more than one session, create its file in
   `docs/work/` as described in `docs/work/README.md`.
 - If `npm run check`, the hooks or the CI workflow do not exist yet, set them up as
@@ -26,6 +27,7 @@ last step deletes it and this section.
 - Follow the coding standards in `docs/agents/STANDARDS.md`.
 - Keep the work's file in `docs/work/` current.
 - When the user decides for or against something, add an entry to `docs/DECISIONS.md`.
+- When something is proposed and put off, add an entry to `docs/PROPOSED.md`.
 - Update `docs/SPEC.md` in the same change that alters how the app works, and
   `docs/TECH_STACK.md` in the same change that adds or replaces a choice.
 
