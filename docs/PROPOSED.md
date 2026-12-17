@@ -23,14 +23,6 @@ fix or a change that someone raised and that may or may not be done.
 
 ## List
 
-### 2026-12-17: a failure of the provider as a whole leaves an item held and uses no retry
-
-- Why: a timeout, a connection failure, a rate limit and a 5xx status are not faults of
-  the item. During an outage, two runs of `retry_held` use up every held item's retries
-  and send the backlog to reviewers with no scores, and a flagged item is not scored
-  again. This would widen the 2026-12-05 entry "a failure that is not the item's uses no
-  retry" in `docs/DECISIONS.md`.
-
 ### 2026-12-17: an item's id is claimed in a short transaction, and the classifier is called outside the store's write lock
 
 - Why: with the classifier called inside the lock, one slow call makes every other

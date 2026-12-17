@@ -169,6 +169,7 @@ take by hand:
 | `docs/spec/thresholds-and-evaluation.md` | Who sets the thresholds, the example policy and the evaluation command |
 | `docs/DECISIONS.md` | What was chosen and what was turned down |
 | `docs/TECH_STACK.md` | The main technology choices |
+| `docs/work/provider-failures-use-no-retry.md` | The work in progress: a failure of the provider leaves an item held and uses no retry |
 | `text_moderation/` | The library and the command line. "Modules" in `docs/spec/pipeline.md` lists each module |
 | `tests/` | The tests, with the scripted classifier and the tests of the store's contract |
 | `policy.example.toml` | The example policy |
