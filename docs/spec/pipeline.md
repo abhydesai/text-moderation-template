@@ -279,8 +279,9 @@ while the classifier is down.
 3. Valid scores go to `decide`, and the entry has the basis `SCORES`.
 4. A failure gives the entry described under "A classifier failure".
 
-A caller that got hold or flag learns the later verdict by submitting the same item
-again, which returns its current entry.
+A caller that got hold or flag learns the later verdict by reading the item's history
+by its id: `ModerationRecords.history` returns its entries, and the last one is the
+current entry. Submitting the same item again also returns its current entry.
 
 ### A classifier failure
 

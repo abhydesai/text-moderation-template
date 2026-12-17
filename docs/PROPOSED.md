@@ -23,13 +23,6 @@ fix or a change that someone raised and that may or may not be done.
 
 ## List
 
-### 2026-12-17: the spec says that what a caller does on flag and hold is the adopter's choice, and an item's verdict can be read by its id
-
-- Why: the spec says flag and hold both withhold the text, which for a chat makes an
-  outage of the classifier an outage of the chat. A caller learns a later verdict only
-  by submitting the whole item again, so a reviewer's allow reaches the application only
-  if the adopter builds that polling.
-
 ### 2026-12-17: a failure of the provider as a whole leaves an item held and uses no retry
 
 - Why: a timeout, a connection failure, a rate limit and a 5xx status are not faults of

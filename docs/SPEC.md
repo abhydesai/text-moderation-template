@@ -22,12 +22,17 @@ a link to that file. A reader starts here and opens only the area files the task
 for other people to read: a chat message, a comment, an article. A caller submits the
 text with its id and gets one of four verdicts back:
 
-| Verdict | What the caller does |
+| Verdict | What it means |
 |---|---|
-| allow | Delivers the text |
-| flag | Withholds it. A human reviewer decides allow or block |
-| block | Does not deliver it |
-| hold | Withholds it. The classifier failed, and the text is scored again later |
+| allow | The text can be delivered |
+| flag | A human reviewer decides allow or block |
+| block | The text is not to be delivered |
+| hold | The classifier failed, and the text is scored again later |
+
+Flag and hold are not final. Whether the application withholds the text until the
+later verdict or delivers it meanwhile is the adopter's choice. Withholding keeps
+unreviewed text from its readers, and it makes an outage of the classifier an outage
+of the application.
 
 To reach a verdict the project normalises the text, gets a score per category from a
 classifier, and compares the scores with the thresholds in a policy file. The classifier
@@ -92,8 +97,10 @@ The path of one item through `submit`:
 5. The store writes the item and its first audit entry together, and the verdict is
    returned.
 
-A caller that got hold or flag learns the later verdict by submitting the same item
-again.
+A caller that got hold or flag learns the later verdict by reading the item's history
+by its id, with `ModerationRecords.history` or the `history` command. The last entry is
+the current verdict, and the read does not take the write lock. Submitting the same
+item again also returns the current verdict.
 
 Three more operations work on stored items:
 
