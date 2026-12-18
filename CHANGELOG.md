@@ -8,6 +8,8 @@ the same day adds a number, as in `2026-12-04.1`.
 
 ## Unreleased
 
+## 2026-12-17
+
 - `submit` claims a new id in a short write and calls the classifier with no lock of
   the store held, so a slow classifier call no longer makes other submissions and
   reviews wait. The history of an item submitted from this version on starts with a
