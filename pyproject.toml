@@ -1,7 +1,7 @@
 [project]
 name = "text-moderation-template"
 version = "2026.12.17"
-description = "A small project to start from when text that people write has to be moderated."
+description = "A template for moderating text that people write before others read it."
 requires-python = ">=3.12"
 readme = "README.md"
 license = "MIT"
