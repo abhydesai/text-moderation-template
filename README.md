@@ -1,6 +1,6 @@
 # Text moderation template
 
-A small project to start from when text that people write has to be moderated before
+A template for moderating text that people write before
 others read it: a chat message, a comment, an article. A caller submits the text and
 gets a verdict back: allow, flag for a human reviewer, block, or hold because the
 classifier failed.
