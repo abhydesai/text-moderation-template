@@ -9,9 +9,9 @@ The project normalises the text, gets a score per category from a hosted moderat
 model, and compares the scores with the thresholds in a policy file. Flagged text waits
 in a review queue. Every verdict, retry and review is written to an audit log.
 
-It is a template, not a finished product. It builds the least that makes the system
-work, puts each part that differs between uses behind a swap point, and lists what it
-leaves out and where each would attach.
+As a template, it builds the least that makes the system work, puts each part that
+differs between uses behind a swap point, and lists what it leaves out and where each
+would attach.
 
 ## What it does
 
